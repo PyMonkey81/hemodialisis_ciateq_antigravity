@@ -203,7 +203,6 @@ class TherapyConfigScreen(QWidget):
         self.lbl_input_UF = ClickableLineEdit("0.0")
         self.input_temperature = ClickableLineEdit("0.0")
         self.input_conductivity = ClickableLineEdit("0.0")
-        self.input_duration = ClickableLineEdit("00:00")
 
         # Campos
         fields = [
@@ -211,7 +210,6 @@ class TherapyConfigScreen(QWidget):
             ("Objetivo UF (L/h):", self.lbl_input_UF, None, None),
             ("Temperatura (°C):", self.input_temperature, "dialyTempControlSetPoint", "Temperatura"),
             ("Conductividad (mS/cm):", self.input_conductivity, "dialyCondControlSetPoint", "Conductividad"),
-            ("Tiempo de Terapia (hh:mm)", self.input_duration, None, None),
         ]
 
         for label_text, widget, tag, numpad_title in fields:
@@ -229,12 +227,6 @@ class TherapyConfigScreen(QWidget):
                 widget.clicked.connect(lambda t=tag, w=widget, n=numpad_title: self.open_numpad(t, w, n))
             elif widget == self.input_conductivity:
                 widget.clicked.connect(lambda t=tag, w=widget, n=numpad_title: self.open_numpad(t, w, n))
-            elif widget == self.input_duration:
-                widget.clicked.connect(
-                    lambda w=widget: self.open_time_numpad(
-                        w, "heparineTherapyHours", "heparineTherapyMinutes", "Tiempo de Terapia (hh:mm)"
-                    )
-                )
 
             widget.setFixedSize(130, 52)
             widget.setAlignment(Qt.AlignCenter)
@@ -312,8 +304,7 @@ class TherapyConfigScreen(QWidget):
             }}
         """
         for widget in [self.input_dialysate_flow,
-                       self.lbl_input_UF, self.input_temperature, self.input_conductivity,
-                       self.input_duration]:
+                       self.lbl_input_UF, self.input_temperature, self.input_conductivity]:
             widget.setStyleSheet(input_style)
 
         is_mono = bool(t.get("monochrome", False))
@@ -614,7 +605,6 @@ class TherapyConfigScreen(QWidget):
         self._update_input_display(self.input_conductivity, "dialyCondControlSetPoint")
         self._update_input_display(self.input_dialysate_flow, self.current_values.get("balanceChamberSetTiming", 0.0)) 
         self._update_input_display(self.lbl_input_UF, self.current_values.get("ultraFilterPumpSpeed", 0.0))
-        self._update_time_display(self.input_duration, "heparineTherapyHours", "heparineTherapyMinutes")
         self._update_bloop_pump_controls_state()
         self._refresh_conductivity_profile_button()
         self._refresh_uf_profile_button()
@@ -811,8 +801,7 @@ class TherapyConfigScreen(QWidget):
         enabled_inputs = phase not in (TreatmentPhase.CLEANING, TreatmentPhase.ERROR)
 
         for widget in [self.input_dialysate_flow,
-                       self.lbl_input_UF, self.input_temperature, self.input_conductivity,
-                       self.input_duration]:
+                       self.lbl_input_UF, self.input_temperature, self.input_conductivity]:
             if hasattr(widget, 'setEnabled'):
                 widget.setEnabled(enabled_inputs)
 
@@ -831,7 +820,6 @@ class TherapyConfigScreen(QWidget):
                 self.lbl_input_UF,
                 self.input_temperature,
                 self.input_conductivity,
-                self.input_duration,
             ]:
                 if hasattr(widget, "setEnabled"):
                     widget.setEnabled(False)

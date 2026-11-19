@@ -21,6 +21,7 @@ from core.therapy_session_tracker import TherapySessionTracker
 from core.variables_map import VARIABLES
 from gui.components.floating_confirm import FloatingConfirmDialog
 from gui.components.real_time_variables import RealTimeVariablesMonitor
+from gui.components.therapy_time_modal import TherapyTimeInfoDialog
 from gui.components.treatment_mode_modal import TreatmentModeDialog
 from gui.configuration.alarm_screen_config import AlarmScreenConfig
 from gui.configuration.alarm_screen_service_config import AlarmScreenServiceConfig
@@ -827,7 +828,46 @@ class MainShell:
         self.window.treatment_mode_selected.setAlignment(Qt.AlignCenter)
         # El color y estado se actualizan en _update_treatment_mode_label_state()
 
+    def _get_effective_time_str(self) -> str:
+        dialysis_screen = getattr(self.window, "dialysis_screen", None)
+        elapsed_widget = getattr(dialysis_screen, "elapsed_time_display", None) if dialysis_screen else None
+        if elapsed_widget is not None and hasattr(elapsed_widget, "value_label"):
+            txt = str(elapsed_widget.value_label.text() or "").strip()
+            if txt:
+                return txt
+        tc = getattr(self.window, "treatment_controller", None)
+        if tc is not None and hasattr(tc, "get_elapsed_seconds"):
+            sec = int(tc.get_elapsed_seconds())
+            return f"{sec // 3600:02d}:{(sec % 3600) // 60:02d}:{sec % 60:02d}"
+        return "00:00:00"
+
+    def _open_therapy_time_info_dialog(self):
+        state = getattr(self.window, "state", None)
+        gemma_state = getattr(state, "current_gemma_state", None)
+        phase = getattr(state, "current_phase", None)
+        if gemma_state is not None:
+            allow_edit = gemma_state.code not in ("PZ", "F3", "D1", "D2", "A5")
+        else:
+            allow_edit = phase not in (TreatmentPhase.CLEANING, TreatmentPhase.ERROR)
+
+        remaining_str = getattr(self, "_last_remaining_str", "00:00:00")
+        elapsed_str = self._get_effective_time_str()
+        dialog = TherapyTimeInfoDialog(
+            parent=self.window,
+            current_values=getattr(self.window, "current_values", {}),
+            remaining_str=remaining_str,
+            elapsed_str=elapsed_str,
+            allow_edit_programmed=allow_edit,
+        )
+        dialog.request_setpoint_change.connect(self.window._write_setpoint)
+        self._therapy_time_dialog = dialog
+        try:
+            dialog.exec()
+        finally:
+            self._therapy_time_dialog = None
+
     def update_remaining_time_header(self, remaining_str: str):
+        self._last_remaining_str = remaining_str
         if hasattr(self.window, "remaining_time_display") and self.window.remaining_time_display:
             self.window.remaining_time_display.setText(
                 "<div style='text-align:center;'>"
@@ -835,6 +875,9 @@ class MainShell:
                 f"<span style='font-size:32px;'>{remaining_str}</span>"
                 "</div>"
             )
+        dlg = getattr(self, "_therapy_time_dialog", None)
+        if dlg is not None and dlg.isVisible():
+            dlg.update_times(remaining_str=remaining_str, elapsed_str=self._get_effective_time_str())
 
     def setup_ui(self):
         from gui.appMainHemodialysis import ClickableTreatmentLabel, LogoButton, resource_path
@@ -970,12 +1013,15 @@ class MainShell:
         self.window.current_process_status = QLabel("PROCESO: --")
         self.window.treatment_mode_selected = ClickableTreatmentLabel("HD")
         self.window.treatment_mode_selected.set_callback(self.window._on_treatment_mode_label_click)
-        self.window.remaining_time_display = QLabel(
+        self._therapy_time_dialog = None
+        self._last_remaining_str = "00:00:00"
+        self.window.remaining_time_display = ClickableTreatmentLabel(
             "<div style='text-align:center;'>"
             "<span style='font-size:25px;'>T. RESTANTE</span><br>"
             "<span style='font-size:32px;'>00:00:00</span>"
             "</div>"
         )
+        self.window.remaining_time_display.set_callback(self._open_therapy_time_info_dialog)
         initial_patient = str(getattr(self.window, "current_values", {}).get("patient_name", "") or "").strip() or "Sin paciente"
         self.window.date_time_label = QPushButton(self._format_header_patient_name(None, initial_patient))
         self.window.date_time_label.setCursor(Qt.PointingHandCursor)
