@@ -604,6 +604,8 @@ class PatientConfigScreen(QWidget):
             self._set_form_editable(True)
             self.btn_delete.setEnabled(True)
             self.btn_save.setEnabled(True)
+            if self.parent_window and hasattr(self.parent_window, "update_header_patient_name"):
+                self.parent_window.update_header_patient_name(patient.get("patient_name", ""))
             
 
     def _open_new_patient_dialog(self):
@@ -779,6 +781,8 @@ class PatientConfigScreen(QWidget):
 
         if hasattr(self.parent_window, 'dialysis_screen'):
             self.parent_window.dialysis_screen.update_values(self.current_values)
+        if self.parent_window and hasattr(self.parent_window, "update_header_patient_name"):
+            self.parent_window.update_header_patient_name(data.get("patient_name", ""))
 
     def _map_gender_to_int(self, value):
         """Convierte strings comunes de género a 1/2"""

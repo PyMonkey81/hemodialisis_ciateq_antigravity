@@ -235,7 +235,10 @@ class MainShell:
         for lbl_attr in ("remaining_time_display", "date_time_label"):
             lbl = getattr(self.window, lbl_attr, None)
             if lbl is not None:
-                lbl.setStyleSheet(self.window._build_header_label_style(header_pill, is_process=False))
+                pill_style = self.window._build_header_label_style(header_pill, is_process=False)
+                if isinstance(lbl, QPushButton):
+                    pill_style = pill_style.replace("QLabel", "QPushButton")
+                lbl.setStyleSheet(pill_style)
 
         if hasattr(self.window, "current_process_status") and self.window.current_process_status is not None:
             self.window.current_process_status.setStyleSheet(self.window._build_header_label_style("#2bbd37", is_process=True))
@@ -246,6 +249,17 @@ class MainShell:
 
         if hasattr(self.window, "nav_bar") and self.window.nav_bar is not None:
             self.window.nav_bar.setStyleSheet(f"background: {bg_nav}; border-top: 1px solid {border};")
+
+        if hasattr(self.window, "footer_bar") and self.window.footer_bar is not None:
+            self.window.footer_bar.setStyleSheet(f"background: {bg_header}; border-top: 1px solid {border};")
+        if hasattr(self.window, "footer_notice_label") and self.window.footer_notice_label is not None:
+            self.window.footer_notice_label.setStyleSheet(
+                f"color: {text_secondary}; font-size: 16px; font-weight: 600; background: transparent; border: none;"
+            )
+        if hasattr(self.window, "footer_datetime_label") and self.window.footer_datetime_label is not None:
+            self.window.footer_datetime_label.setStyleSheet(
+                f"color: {text_primary}; font-size: 16px; font-weight: bold; background: transparent; border: none;"
+            )
 
         if hasattr(self.window, "screen_stack") and self.window.screen_stack is not None:
             self.window.screen_stack.setStyleSheet(f"""
@@ -651,7 +665,15 @@ class MainShell:
             self.window._reset_filter_fill_flags()
 
     def update_date_time(self):
-        self.window.date_time_label.setText(datetime.now().strftime("%d/%m/%Y \n %H:%M:%S"))
+        if hasattr(self.window, "footer_datetime_label") and self.window.footer_datetime_label is not None:
+            self.window.footer_datetime_label.setText(datetime.now().strftime("%d/%m/%Y %H:%M:%S"))
+
+    def update_header_patient_name(self, patient_name: str | None = None):
+        if patient_name is None and hasattr(self.window, "current_values"):
+            patient_name = self.window.current_values.get("patient_name", "")
+        text = str(patient_name or "").strip() or "Sin paciente"
+        if hasattr(self.window, "date_time_label") and self.window.date_time_label is not None:
+            self.window.date_time_label.setText(text)
 
     def refresh_alarms_label(self):
         """
@@ -928,7 +950,10 @@ class MainShell:
             "<span style='font-size:32px;'>00:00:00</span>"
             "</div>"
         )
-        self.window.date_time_label = QLabel("25/12/2025 \n 14:37:22")
+        initial_patient = str(getattr(self.window, "current_values", {}).get("patient_name", "") or "").strip() or "Sin paciente"
+        self.window.date_time_label = QPushButton(initial_patient)
+        self.window.date_time_label.setCursor(Qt.PointingHandCursor)
+        self.window.date_time_label.clicked.connect(self.window.show_patient_config_screen)
 
         self.window.current_process_status.setObjectName("header_process_label")
         self.window.treatment_mode_selected.setObjectName("header_treatment_label")
@@ -945,7 +970,7 @@ class MainShell:
             self.window._build_header_label_style("#06298a", is_process=False)
         )
         self.window.date_time_label.setStyleSheet(
-            self.window._build_header_label_style("#06298a", is_process=False)
+            self.window._build_header_label_style("#06298a", is_process=False).replace("QLabel", "QPushButton")
         )
 
         header_pieces = [
@@ -967,7 +992,8 @@ class MainShell:
             piece_layout.setSpacing(0)
             lbl.setFixedSize(piece_width, 120)
             lbl.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
-            lbl.setAlignment(Qt.AlignCenter)
+            if hasattr(lbl, "setAlignment"):
+                lbl.setAlignment(Qt.AlignCenter)
             piece_layout.addWidget(lbl)
             self.window.header_piece_frames.append(piece_frame)
             header_layout.addWidget(piece_frame)
@@ -1031,6 +1057,25 @@ class MainShell:
         nav_layout.addStretch()
 
         self.window.main_layout.addWidget(self.window.nav_bar, 2, 1, 1, 4)
+
+        # Pie de página de una sola línea debajo de la barra de navegación
+        self.window.footer_bar = QFrame()
+        self.window.footer_bar.setObjectName("main_footer_bar")
+        self.window.footer_bar.setFixedHeight(30)
+        footer_layout = QHBoxLayout(self.window.footer_bar)
+        footer_layout.setContentsMargins(12, 0, 12, 0)
+        footer_layout.setSpacing(12)
+
+        self.window.footer_notice_label = QLabel("")
+        self.window.footer_notice_label.setObjectName("footer_notice_label")
+        self.window.footer_datetime_label = QLabel(datetime.now().strftime("%d/%m/%Y %H:%M:%S"))
+        self.window.footer_datetime_label.setObjectName("footer_datetime_label")
+
+        footer_layout.addWidget(self.window.footer_notice_label)
+        footer_layout.addStretch()
+        footer_layout.addWidget(self.window.footer_datetime_label)
+
+        self.window.main_layout.addWidget(self.window.footer_bar, 3, 1, 1, 4)
         self.window.screen_stack.currentChanged.connect(self.window._apply_home_chrome)
         self.window._apply_home_chrome()
 

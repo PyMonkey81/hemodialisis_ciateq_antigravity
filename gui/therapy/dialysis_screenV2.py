@@ -591,7 +591,7 @@ class DialysisScreen(QWidget):
             ("PAUSAR", "#f59e0b", getattr(self.parent_window, "pause_treatment", lambda: None)),
             ("APLICAR\nBOLO", "nav", self.apply_bolus_clicked),
             ("MENÚ\nTERAPIA", "nav", self.show_therapy_config),
-            ("MENÚ\nPACIENTE", "nav", self.show_patient_config),
+            None,  # Celda vacía donde estaba MENÚ PACIENTE
             ("HEPARINA", "nav", self.show_heparin_config_screen),
             ("INICIAR\nCEBADO", "nav", getattr(self.parent_window, "start_priming", lambda: None)),
             ("DETENER\nCEBADO", "nav", getattr(self.parent_window, "stop_priming", lambda: None)),
@@ -599,7 +599,10 @@ class DialysisScreen(QWidget):
             ("SILENCIAR \n ALARMA", "#D9534F", self.silence_alarms),
         ]
 
-        for i, (text, color_role, callback) in enumerate(button_config):
+        for i, item in enumerate(button_config):
+            if item is None:
+                continue
+            text, color_role, callback = item
             btn = QPushButton(text)
             btn.setFixedHeight(78)
             btn.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)

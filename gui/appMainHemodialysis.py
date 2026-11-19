@@ -867,6 +867,9 @@ class HemodialysisHMI(QMainWindow):
     def update_date_time(self):
         return self._get_main_shell().update_date_time()
 
+    def update_header_patient_name(self, patient_name: str | None = None):
+        return self._get_main_shell().update_header_patient_name(patient_name)
+
     def _get_telemetry_inlet(self) -> TelemetryInlet:
         inlet = getattr(self, "telemetry_inlet", None)
         if inlet is None:
@@ -1172,10 +1175,7 @@ class HemodialysisHMI(QMainWindow):
 
     def register_cleaning_session_with_duration(self, duration_seconds: float):
         return self._get_session_recorder().register_cleaning_session_with_duration(duration_seconds)
-        
-
-
-        
+                
     def register_cleaning_session(self):
         return self._get_session_recorder().register_cleaning_session()
 
