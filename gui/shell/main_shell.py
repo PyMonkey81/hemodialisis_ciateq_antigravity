@@ -2,7 +2,7 @@ import logging
 from datetime import datetime
 
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtGui import QColor, QPixmap
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QPixmap
 from PySide6.QtWidgets import (
     QFrame,
     QGridLayout,
@@ -668,12 +668,32 @@ class MainShell:
         if hasattr(self.window, "footer_datetime_label") and self.window.footer_datetime_label is not None:
             self.window.footer_datetime_label.setText(datetime.now().strftime("%d/%m/%Y %H:%M:%S"))
 
+    @staticmethod
+    def _format_header_patient_name(btn, text: str) -> str:
+        clean = " ".join(str(text or "").split())
+        if not clean:
+            return "Sin paciente"
+        max_chars = 15
+        if len(clean) <= max_chars:
+            return clean
+        words = clean.split(" ")
+        if len(words) <= 1:
+            return clean
+        split_idx = 1
+        for i in range(1, len(words)):
+            if len(" ".join(words[:i])) <= max_chars:
+                split_idx = i
+            else:
+                break
+        return " ".join(words[:split_idx]) + "\n" + " ".join(words[split_idx:])
+
     def update_header_patient_name(self, patient_name: str | None = None):
         if patient_name is None and hasattr(self.window, "current_values"):
             patient_name = self.window.current_values.get("patient_name", "")
         text = str(patient_name or "").strip() or "Sin paciente"
         if hasattr(self.window, "date_time_label") and self.window.date_time_label is not None:
-            self.window.date_time_label.setText(text)
+            formatted = self._format_header_patient_name(self.window.date_time_label, text)
+            self.window.date_time_label.setText(formatted)
 
     def refresh_alarms_label(self):
         """
@@ -951,7 +971,7 @@ class MainShell:
             "</div>"
         )
         initial_patient = str(getattr(self.window, "current_values", {}).get("patient_name", "") or "").strip() or "Sin paciente"
-        self.window.date_time_label = QPushButton(initial_patient)
+        self.window.date_time_label = QPushButton(self._format_header_patient_name(None, initial_patient))
         self.window.date_time_label.setCursor(Qt.PointingHandCursor)
         self.window.date_time_label.clicked.connect(self.window.show_patient_config_screen)
 
