@@ -405,6 +405,8 @@ class HeparinCoordinator:
                 self.window._persist_therapy_config_tag(tag, float(value))
                 self.window.treatment_controller.total_therapy_seconds = new_total_seconds
                 self.window._update_therapy_time_displays()
+                if hasattr(self.window, "recalculate_and_write_uf_rate"):
+                    self.window.recalculate_and_write_uf_rate()
                 logger.info(
                     f"[THERAPY-TIME] set_min={new_h * 60 + new_m} remaining={new_h:02d}:{new_m:02d}:00 source=running_or_paused"
                 )
@@ -433,6 +435,8 @@ class HeparinCoordinator:
             )
             if not is_cleaning:
                 self.window._validate_and_clamp_heparin_auto_stop_time()
+                if hasattr(self.window, "recalculate_and_write_uf_rate"):
+                    self.window.recalculate_and_write_uf_rate()
 
             logger.info(f"[THERAPY-TIME] set_min={total_min} remaining={hours:02d}:{minutes:02d}:00 source=config")
 

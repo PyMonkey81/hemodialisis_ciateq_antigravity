@@ -21,9 +21,17 @@ import logging
 logger = logging.getLogger(__name__)
 
 try:
-    from logic.calculos import calculo_ptm
+    from logic.calculos import (
+        calcular_tasa_uf_desde_objetivo,
+        calculo_ptm,
+        convertir_litros_h_a_ml_min,
+        convertir_ml_min_a_litros_h,
+    )
 except ImportError:
     def calculo_ptm(a, b, c, d): return 0.0
+    def convertir_litros_h_a_ml_min(v): return 0.0
+    def convertir_ml_min_a_litros_h(v): return 0.0
+    def calcular_tasa_uf_desde_objetivo(g, h, m): return None
 
 try:
     from logic.uf_volume import litros_removidos
@@ -304,6 +312,7 @@ class DialysisScreen(QWidget):
         blood_layout = QVBoxLayout(self.blood_card)
         blood_layout.setContentsMargins(16, 14, 16, 14)
         blood_layout.setSpacing(10)
+        
 
         self.blood_title = QLabel("CIRCUITO DE SANGRE")
         self.blood_title.setObjectName("card_title")
@@ -350,8 +359,9 @@ class DialysisScreen(QWidget):
         bfr_controls_layout.addWidget(self.btn_bfr_minus)
         bfr_controls_layout.addWidget(self.btn_bfr_plus)
         bfr_controls_layout.addStretch()
+        blood_layout.addStretch(1)     
         blood_layout.addLayout(bfr_controls_layout)
-        blood_layout.addStretch()
+        
 
         grid_params.addWidget(self.blood_card, 0, 0)
 
@@ -441,8 +451,10 @@ class DialysisScreen(QWidget):
 
         meta_value_row = QHBoxLayout()
         meta_value_row.setSpacing(6)
-        self.uf_goal_val = QLabel("0.00")
+        self.uf_goal_val = ClickableValueLabel("0.00")
         self.uf_goal_val.setObjectName("val_large_cyan")
+        self.uf_goal_val.setCursor(Qt.PointingHandCursor)
+        self.uf_goal_val.clicked.connect(self._open_uf_goal_numpad)
         uf_goal_unit = QLabel("L")
         self.themed_unit_labels.append(uf_goal_unit)
         meta_value_row.addWidget(self.uf_goal_val)
@@ -457,7 +469,9 @@ class DialysisScreen(QWidget):
         ufr_label = QLabel("Tasa de UF:")
         self.themed_sublabels.append(ufr_label)
         ufr_layout.addWidget(ufr_label)
-        self.uf_rate_val = QLabel("0.00 L/hora")
+        self.uf_rate_val = ClickableValueLabel("0.00 L/hora")
+        self.uf_rate_val.setCursor(Qt.PointingHandCursor)
+        self.uf_rate_val.clicked.connect(self._open_uf_rate_numpad)
         self.ufr_val = self.uf_rate_val
         ufr_layout.addStretch()
         ufr_layout.addWidget(self.uf_rate_val)
@@ -591,7 +605,6 @@ class DialysisScreen(QWidget):
             ("PAUSAR", "#f59e0b", getattr(self.parent_window, "pause_treatment", lambda: None)),
             ("APLICAR\nBOLO", "nav", self.apply_bolus_clicked),
             ("MENÚ\nTERAPIA", "nav", self.show_therapy_config),
-            None,  # Celda vacía donde estaba MENÚ PACIENTE
             ("HEPARINA", "nav", self.show_heparin_config_screen),
             ("INICIAR\nCEBADO", "nav", getattr(self.parent_window, "start_priming", lambda: None)),
             ("DETENER\nCEBADO", "nav", getattr(self.parent_window, "stop_priming", lambda: None)),
@@ -635,7 +648,7 @@ class DialysisScreen(QWidget):
         lbl_size = tokens.get("font_size_param_label", "25px")
         val_size = tokens.get("font_size_param_val", "30px")
         unit_size = tokens.get("font_size_param_unit", "22px")
-        large_size = tokens.get("font_size_val_large", "48px")
+        large_size = tokens.get("font_size_val_large", "52px")
         title_size = tokens.get("font_size_card_title", "20px")
         vital_size = tokens.get("font_size_vital_val", "24px")
 
@@ -658,7 +671,7 @@ class DialysisScreen(QWidget):
 
         mono = ThemeManager.DEFAULT_MONOSPACE_FONTS
         self.bfr_value.setStyleSheet(
-            f"color: {tokens['val_blood']}; font-family: {mono}; font-size: 68px; font-weight: bold; border: none;"
+            f"color: {tokens['val_blood']}; font-family: {mono}; font-size: 72px; font-weight: bold; border: none;"
         )
         self.temp_value.setStyleSheet(
             f"color: {tokens['val_temp']}; font-family: {mono}; font-size: {large_size}; font-weight: bold; border: none;"
@@ -717,14 +730,11 @@ class DialysisScreen(QWidget):
         """Update all displayed values."""
         self.current_values = new_values
 
-        uf_rate = safe_float(self.current_values.get("ultraFilterPumpSpeed", 0.0), 0.0)
-        self.uf_rate_val.setText(f"{uf_rate:.2f} L/hora")
+        uf_pump_ml_min = safe_float(self.current_values.get("ultraFilterPumpSpeed", 0.0), 0.0)
+        uf_rate_l_h = convertir_ml_min_a_litros_h(uf_pump_ml_min)
+        self.uf_rate_val.setText(f"{uf_rate_l_h:.2f} L/hora")
 
-        uf_therapy_hours = safe_float(self.current_values.get("heparineTherapyHours", 0.0), 0.0)
-        uf_therapy_minutes = safe_float(self.current_values.get("heparineTherapyMinutes", 0.0), 0.0)
-        therapy_duration_hours = uf_therapy_hours + (uf_therapy_minutes / 60.0)
-
-        uf_goal = uf_rate * therapy_duration_hours
+        uf_goal = safe_float(self.current_values.get("uf_goal_liters", 0.0), 0.0)
         self.uf_goal_val.setText(f"{uf_goal:.2f}")
 
         uf_pulse_count = safe_float(self.current_values.get("ultraFilterCycleCount", 0.0), 0.0)
@@ -1077,6 +1087,43 @@ class DialysisScreen(QWidget):
             if new_value is not None:
                 self._emit_blood_flow_setpoint(max(0.0, float(new_value)))
 
+    def _open_uf_goal_numpad(self):
+        current = safe_float(self.current_values.get("uf_goal_liters", 0.0), 0.0)
+        dialog = NumpadDialog(self, initial_value=f"{current:g}", title="Objetivo Total de UF (L)")
+        if dialog.exec():
+            new_value = dialog.get_value()
+            if new_value is not None:
+                goal_l = max(0.0, float(new_value))
+                self.current_values["uf_goal_liters"] = goal_l
+                self.uf_goal_val.setText(f"{goal_l:.2f}")
+                hours = safe_float(self.current_values.get("heparineTherapyHours", 0.0), 0.0)
+                minutes = safe_float(self.current_values.get("heparineTherapyMinutes", 0.0), 0.0)
+                res = calcular_tasa_uf_desde_objetivo(goal_l, hours, minutes)
+                if res is not None:
+                    rate_l_h, ml_min = res
+                    self.current_values["ultraFilterPumpSpeed"] = ml_min
+                    self.uf_rate_val.setText(f"{rate_l_h:.2f} L/hora")
+                    self.request_setpoint_change.emit("ultraFilterPumpSpeed", ml_min)
+
+    def _open_uf_rate_numpad(self):
+        uf_pump_ml_min = safe_float(self.current_values.get("ultraFilterPumpSpeed", 0.0), 0.0)
+        current_l_h = convertir_ml_min_a_litros_h(uf_pump_ml_min)
+        dialog = NumpadDialog(self, initial_value=f"{current_l_h:g}", title="Tasa de UF (L/h)")
+        if dialog.exec():
+            new_value = dialog.get_value()
+            if new_value is not None:
+                val_l_h = max(0.0, float(new_value))
+                ml_min = convertir_litros_h_a_ml_min(val_l_h)
+                self.current_values["ultraFilterPumpSpeed"] = ml_min
+                self.uf_rate_val.setText(f"{convertir_ml_min_a_litros_h(ml_min):.2f} L/hora")
+                self.request_setpoint_change.emit("ultraFilterPumpSpeed", ml_min)
+
+    def _set_uf_values_enabled(self, enabled: bool):
+        for lbl in (getattr(self, "uf_goal_val", None), getattr(self, "uf_rate_val", None)):
+            if lbl is not None:
+                lbl.setEnabled(enabled)
+                lbl.setCursor(Qt.PointingHandCursor if enabled else Qt.ArrowCursor)
+
     def _set_blood_flow_buttons_enabled(self, enabled: bool):
         if hasattr(self, "bfr_value") and self.bfr_value is not None:
             self.bfr_value.setEnabled(enabled)
@@ -1091,9 +1138,11 @@ class DialysisScreen(QWidget):
             self.set_priming_buttons_state(False, False)
             self.set_start_stop_buttons_state(False, False, False)
             self._set_blood_flow_buttons_enabled(False)
+            self._set_uf_values_enabled(False)
             return
 
         self._set_blood_flow_buttons_enabled(phase not in (TreatmentPhase.CLEANING, TreatmentPhase.ERROR))
+        self._set_uf_values_enabled(phase not in (TreatmentPhase.CLEANING, TreatmentPhase.ERROR))
 
         if hasattr(self.parent_window, '_can_start_treatment'):
             can_start = self.parent_window._can_start_treatment()
@@ -1127,6 +1176,7 @@ class DialysisScreen(QWidget):
         """Aplica restricciones específicas de GEMMA (D1/D2/A5/PZ/F4/D3)."""
         code = getattr(gemma_state, "code", None)
         self._set_blood_flow_buttons_enabled(code not in ("PZ", "F3", "D1", "D2", "A5"))
+        self._set_uf_values_enabled(code not in ("PZ", "F3", "D1", "D2", "A5"))
         if code in ("PZ", "D1", "D2", "A5", "F4"):
             self.set_priming_buttons_state(False, False)
             self.set_start_stop_buttons_state(False, False, False)

@@ -156,3 +156,21 @@ def convertir_ml_min_a_litros_h(ml_por_minuto: Optional[float]) -> float:
     except Exception as e:
         logger.error(f"Error en conversión mL/min → L/h: {e}")
         return 0.0
+
+
+def calcular_tasa_uf_desde_objetivo(
+    uf_goal_liters: Optional[float],
+    therapy_hours: Optional[float],
+    therapy_minutes: Optional[float],
+) -> Optional[tuple[float, float]]:
+    """
+    Calcula la tasa de UF (L/h, mL/min) a partir del objetivo total (L) y la duración (hh, mm).
+    Retorna None si la duración es <= 0.
+    """
+    duration_hours = float(therapy_hours or 0.0) + (float(therapy_minutes or 0.0) / 60.0)
+    if duration_hours <= 0.0:
+        return None
+    goal = max(0.0, float(uf_goal_liters or 0.0))
+    rate_l_h = goal / duration_hours
+    ml_min = convertir_litros_h_a_ml_min(rate_l_h)
+    return round(rate_l_h, 2), ml_min

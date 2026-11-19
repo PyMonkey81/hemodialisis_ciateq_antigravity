@@ -200,14 +200,12 @@ class TherapyConfigScreen(QWidget):
 
         # Crear inputs (por si acaso no existen)
         self.input_dialysate_flow = ClickableLineEdit("0.0")
-        self.lbl_input_UF = ClickableLineEdit("0.0")
         self.input_temperature = ClickableLineEdit("0.0")
         self.input_conductivity = ClickableLineEdit("0.0")
 
         # Campos
         fields = [
             ("Flujo Dializante (Qd, mL/min):", self.input_dialysate_flow, None, None),
-            ("Objetivo UF (L/h):", self.lbl_input_UF, None, None),
             ("Temperatura (°C):", self.input_temperature, "dialyTempControlSetPoint", "Temperatura"),
             ("Conductividad (mS/cm):", self.input_conductivity, "dialyCondControlSetPoint", "Conductividad"),
         ]
@@ -221,8 +219,6 @@ class TherapyConfigScreen(QWidget):
             # Conexiones
             if widget == self.input_dialysate_flow:
                 widget.clicked.connect(self._handle_cb_flow_input)
-            elif widget == self.lbl_input_UF:
-                widget.clicked.connect(self._handle_uf_flow_input)
             elif widget == self.input_temperature:
                 widget.clicked.connect(lambda t=tag, w=widget, n=numpad_title: self.open_numpad(t, w, n))
             elif widget == self.input_conductivity:
@@ -244,7 +240,7 @@ class TherapyConfigScreen(QWidget):
                 profile_row.addWidget(self.btn_conductivity_profile)
                 params_layout.addLayout(profile_row)
 
-            if widget == self.lbl_input_UF:
+            if widget == self.input_dialysate_flow:
                 uf_profile_row = QHBoxLayout()
                 uf_profile_row.addStretch(1)
                 self.btn_uf_profile = PushbuttonEvent("Perfil UF", self)
@@ -304,7 +300,7 @@ class TherapyConfigScreen(QWidget):
             }}
         """
         for widget in [self.input_dialysate_flow,
-                       self.lbl_input_UF, self.input_temperature, self.input_conductivity]:
+                       self.input_temperature, self.input_conductivity]:
             widget.setStyleSheet(input_style)
 
         is_mono = bool(t.get("monochrome", False))
@@ -604,7 +600,6 @@ class TherapyConfigScreen(QWidget):
         self._update_input_display(self.input_temperature, "dialyTempControlSetPoint")
         self._update_input_display(self.input_conductivity, "dialyCondControlSetPoint")
         self._update_input_display(self.input_dialysate_flow, self.current_values.get("balanceChamberSetTiming", 0.0)) 
-        self._update_input_display(self.lbl_input_UF, self.current_values.get("ultraFilterPumpSpeed", 0.0))
         self._update_bloop_pump_controls_state()
         self._refresh_conductivity_profile_button()
         self._refresh_uf_profile_button()
@@ -801,7 +796,7 @@ class TherapyConfigScreen(QWidget):
         enabled_inputs = phase not in (TreatmentPhase.CLEANING, TreatmentPhase.ERROR)
 
         for widget in [self.input_dialysate_flow,
-                       self.lbl_input_UF, self.input_temperature, self.input_conductivity]:
+                       self.input_temperature, self.input_conductivity]:
             if hasattr(widget, 'setEnabled'):
                 widget.setEnabled(enabled_inputs)
 
@@ -817,7 +812,6 @@ class TherapyConfigScreen(QWidget):
         if code in ("PZ", "F3", "D1", "D2", "A5"):
             for widget in [
                 self.input_dialysate_flow,
-                self.lbl_input_UF,
                 self.input_temperature,
                 self.input_conductivity,
             ]:

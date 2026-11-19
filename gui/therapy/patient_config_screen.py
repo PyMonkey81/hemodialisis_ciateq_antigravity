@@ -604,8 +604,19 @@ class PatientConfigScreen(QWidget):
             self._set_form_editable(True)
             self.btn_delete.setEnabled(True)
             self.btn_save.setEnabled(True)
+            pre_w = float(patient.get("patient_pre_weight_kg", 0.0) or 0.0)
+            dry_w = float(patient.get("patient_dry_weight_kg", 0.0) or 0.0)
+            uf_goal = patient.get("uf_goal_liters")
+            if uf_goal is None:
+                uf_goal = round(max(0.0, pre_w - dry_w), 2)
+            self.current_values["patient_name"] = patient.get("patient_name", "")
+            self.current_values["uf_goal_liters"] = float(uf_goal)
             if self.parent_window and hasattr(self.parent_window, "update_header_patient_name"):
                 self.parent_window.update_header_patient_name(patient.get("patient_name", ""))
+            if self.parent_window and hasattr(self.parent_window, "recalculate_and_write_uf_rate"):
+                self.parent_window.recalculate_and_write_uf_rate()
+            if hasattr(self.parent_window, "dialysis_screen"):
+                self.parent_window.dialysis_screen.update_values(self.current_values)
             
 
     def _open_new_patient_dialog(self):
@@ -779,10 +790,12 @@ class PatientConfigScreen(QWidget):
         self.show_success_message(f"Paciente '{data.get('patient_name', '—')}' guardado. UF Goal: {data['uf_goal_liters']:.2f} L", 2000)
 
 
-        if hasattr(self.parent_window, 'dialysis_screen'):
-            self.parent_window.dialysis_screen.update_values(self.current_values)
         if self.parent_window and hasattr(self.parent_window, "update_header_patient_name"):
             self.parent_window.update_header_patient_name(data.get("patient_name", ""))
+        if self.parent_window and hasattr(self.parent_window, "recalculate_and_write_uf_rate"):
+            self.parent_window.recalculate_and_write_uf_rate()
+        if hasattr(self.parent_window, 'dialysis_screen'):
+            self.parent_window.dialysis_screen.update_values(self.current_values)
 
     def _map_gender_to_int(self, value):
         """Convierte strings comunes de género a 1/2"""

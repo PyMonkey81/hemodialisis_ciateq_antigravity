@@ -866,6 +866,25 @@ class HemodialysisHMI(QMainWindow):
     def update_header_patient_name(self, patient_name: str | None = None):
         return self._get_main_shell().update_header_patient_name(patient_name)
 
+    def recalculate_and_write_uf_rate(self) -> bool:
+        """Recalcula la tasa de UF desde uf_goal_liters y duración de terapia y la escribe en mL/min."""
+        from logic.calculos import calcular_tasa_uf_desde_objetivo
+
+        gemma_state = getattr(getattr(self, "state", None), "current_gemma_state", None)
+        if gemma_state is not None and gemma_state.code in ("PZ", "F3", "D1", "D2", "A5"):
+            return False
+
+        uf_goal = float(self.current_values.get("uf_goal_liters", 0.0) or 0.0)
+        hours = float(self.current_values.get("heparineTherapyHours", 0.0) or 0.0)
+        minutes = float(self.current_values.get("heparineTherapyMinutes", 0.0) or 0.0)
+        res = calcular_tasa_uf_desde_objetivo(uf_goal, hours, minutes)
+        if res is None:
+            return False
+        _, ml_min = res
+        self.current_values["ultraFilterPumpSpeed"] = ml_min
+        self._write_setpoint("ultraFilterPumpSpeed", ml_min)
+        return True
+
     def _get_telemetry_inlet(self) -> TelemetryInlet:
         inlet = getattr(self, "telemetry_inlet", None)
         if inlet is None:
