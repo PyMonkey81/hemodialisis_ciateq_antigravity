@@ -181,6 +181,16 @@ class TelemetryInlet:
                 logger.info(f"Cambio de estado hardware: {self.window._last_priming_status} → {status_code}")
                 self.window._last_priming_status = status_code
 
+                # Limpiar banderas de terapia terminada cuando vuelve a bypass (14)
+                if (
+                    status_code == 14
+                    and hasattr(self.window, 'treatment_controller')
+                    and self.window.treatment_controller is not None
+                ):
+                    self.window.treatment_controller.therapy_finished_by_time = False
+                    self.window.treatment_controller.bypass_pause_sent = False
+                    logger.info("Banderas limpiadas al volver a estado 14 (bypass)")
+
                 if not hasattr(self.window, "current_process_status") or self.window.current_process_status is None:
                     logger.warning("current_process_status no está inicializado; ignorando cambio de estado hardware.")
                     return

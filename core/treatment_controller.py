@@ -71,10 +71,11 @@ class TreatmentController:
         """Inicia o reanuda tratamiento con mensaje correcto"""
         logger.info("=== INTENTO DE INICIO DE TRATAMIENTO ===")
 
-        # Si registros ya fueron cerrados por timeout (therapy_records_closed=True),
-        # NO enviar ningún comando - la pausa queda para maniobras
-        if self.therapy_records_closed:
-            logger.info("therapy_records_closed activa: start_treatment no hace nada")
+        # Si registros ya fueron cerrados por timeout (therapy_records_closed=True) en PAUSED,
+        # NO enviar ningún comando - la pausa queda para maniobras.
+        # Si la fase NO es PAUSED, es un arranque nuevo y debe proceder.
+        if self.state.current_phase == TreatmentPhase.PAUSED and self.therapy_records_closed:
+            logger.info("therapy_records_closed activa en PAUSED: start_treatment no hace nada")
             return False
 
         if getattr(self.state, "current_gemma_state", None) in (GemmaState.D1, GemmaState.D2):

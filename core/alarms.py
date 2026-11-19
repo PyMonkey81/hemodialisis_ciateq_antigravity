@@ -75,6 +75,17 @@ class AlarmSystem(QObject):
         Esto se llama en __init__ y en reload_configuration.
         """
         new_tags = self.config_manager.get_enabled_tags()
+
+        # Variables que NO son alarmas: solo se escriben como límites, nunca se monitorean
+        non_alarm_tags = {
+            "CALC_COND_BAND",
+            "CALC_WATER_PRESS_LIMITS",
+            "dialyConductHiLimitBand",
+            "dialyConductLoLimitBand",
+            "dialyLineWaterPresHiLimit",
+            "dialyLineWaterPresLoLimit",
+        }
+        new_tags = [tag for tag in new_tags if tag not in non_alarm_tags]
         
         self.tags = new_tags
         self.alarm_count = len(self.tags)
