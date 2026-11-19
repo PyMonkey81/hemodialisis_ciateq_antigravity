@@ -62,6 +62,8 @@ class TreatmentController:
         self.bypass_pause_sent = False  # Reiniciar bandera para nueva terapia
         self.therapy_finished_by_time = False  # Limpiar UI flag
         self.therapy_records_closed = False  # Permitir nuevo cierre de registros en próxima terapia
+        if hasattr(self.state, "current_substate"):
+            self.state.current_substate = "LISTO"
         if hasattr(self.main, '_heparin_running_clamped'):
             self.main._heparin_running_clamped = False
 
@@ -137,9 +139,13 @@ class TreatmentController:
 
         # Mostrar mensaje diferente si es por timeout o por botón
         if self.bypass_pause_sent:  # Se pausó por timeout en bypass
+            if hasattr(self.state, "current_substate"):
+                self.state.current_substate = "TERAPIA_FINALIZADA_BYPASS"
             self.main.show_operator_message("Terapia finalizada", level="warning", timeout_ms=8000)
             # NO apagar therapy_finished_by_time: mantenerla para UI
         else:  # Se pausó por botón
+            if hasattr(self.state, "current_substate"):
+                self.state.current_substate = "PAUSA"
             self.main.show_info_message("Terapia en pausa")
             self.therapy_finished_by_time = False  # Limpiar UI flag (es pausa manual)
 
@@ -232,6 +238,8 @@ class TreatmentController:
             self._reset_session_counters(reset_total=True)
             self.bypass_pause_sent = False  # Resetear bandera de bypass
             self.therapy_finished_by_time = False  # Limpiar UI flag
+            if hasattr(self.state, "current_substate"):
+                self.state.current_substate = "DETENIDO"
 
             self.main.show_info_message("Terapia detenida...")
             logger.info("Tratamiento detenido y registrado correctamente")

@@ -1093,6 +1093,16 @@ class DialysisScreen(QWidget):
         elif phase == TreatmentPhase.IDLE:
             self.set_priming_buttons_state(True, False)
             self.set_start_stop_buttons_state(False, False, False)
+
+    def update_gemma_state(self, gemma_state):
+        """Aplica restricciones específicas de GEMMA (D1/D2/A5/PZ/F4/D3)."""
+        code = getattr(gemma_state, "code", None)
+        if code in ("PZ", "D1", "D2", "A5", "F4"):
+            self.set_priming_buttons_state(False, False)
+            self.set_start_stop_buttons_state(False, False, False)
+        elif code == "D3":
+            self.set_priming_buttons_state(False, False)
+            self.set_start_stop_buttons_state(False, True, True)
         else:
             self.set_priming_buttons_state(False, False)
             self.set_start_stop_buttons_state(False, False, False)

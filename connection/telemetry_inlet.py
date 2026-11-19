@@ -214,11 +214,13 @@ class TelemetryInlet:
                     display_text = self.window.hardware_mapper.get_display_text(status_code, treatment_mode)
 
                 # Si terapia se pausó por timeout y estado es 15 (PAUSED), mostrar "TERAPIA FINALIZADA"
-                if (
-                    status_code == 15
-                    and hasattr(self.window, 'treatment_controller')
-                    and self.window.treatment_controller is not None
-                    and getattr(self.window.treatment_controller, 'therapy_finished_by_time', False)
+                if status_code == 15 and (
+                    (
+                        hasattr(self.window, 'treatment_controller')
+                        and self.window.treatment_controller is not None
+                        and getattr(self.window.treatment_controller, 'therapy_finished_by_time', False)
+                    )
+                    or getattr(self.window.state, "current_substate", "") == "TERAPIA_FINALIZADA_BYPASS"
                 ):
                     display_text = "TERAPIA\nFINALIZADA"
                     logger.info("Mostrando 'TERAPIA FINALIZADA' porque fue pausada por timeout")

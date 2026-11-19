@@ -952,6 +952,15 @@ class HeparinConfigScreen(QWidget):
         elif phase not in (TreatmentPhase.CLEANING, TreatmentPhase.ERROR):
             self.input_heparin_auto_stop.setEnabled(True)
 
+    def update_gemma_state(self, gemma_state):
+        """Aplica bloqueos de heparina según estado GEMMA."""
+        code = getattr(gemma_state, "code", None)
+        if code in ("PZ", "F3", "D1", "D2", "A5"):
+            self.input_bolus.setEnabled(False)
+            self.input_heparin_auto_stop.setEnabled(False)
+        elif code in ("F1", "D3", "A3"):
+            self.input_heparin_auto_stop.setEnabled(False)
+
     def showEvent(self, event):
         super().showEvent(event)
         self.setFocus()

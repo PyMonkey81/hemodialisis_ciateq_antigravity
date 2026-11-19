@@ -827,6 +827,25 @@ class TherapyConfigScreen(QWidget):
         if hasattr(self, "btn_uf_profile"):
             self.btn_uf_profile.setEnabled(enabled_inputs)
 
+    def update_gemma_state(self, gemma_state):
+        """Bloquea edición clínica en estados GEMMA PZ/F3/D1/D2/A5."""
+        code = getattr(gemma_state, "code", None)
+        if code in ("PZ", "F3", "D1", "D2", "A5"):
+            for widget in [
+                self.input_blood_flow,
+                self.input_dialysate_flow,
+                self.lbl_input_UF,
+                self.input_temperature,
+                self.input_conductivity,
+                self.input_duration,
+            ]:
+                if hasattr(widget, "setEnabled"):
+                    widget.setEnabled(False)
+            if hasattr(self, "btn_conductivity_profile"):
+                self.btn_conductivity_profile.setEnabled(False)
+            if hasattr(self, "btn_uf_profile"):
+                self.btn_uf_profile.setEnabled(False)
+
    
 
     def showEvent(self, event):

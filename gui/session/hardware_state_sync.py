@@ -77,14 +77,21 @@ def sync_state_with_hardware(window):
         return
 
     # Modo Limpieza (sin mapper)
+    use_gemma = hasattr(window.state, "set_gemma_state")
     if treatment_mode == 3:
         if status_code == 6:  # Infusión = limpieza activa
-            window.state.set_phase(TreatmentPhase.CLEANING, reason)
+            if use_gemma:
+                window.state.set_gemma_state(GemmaState.F3, reason=reason, phase_override=TreatmentPhase.CLEANING)
+            else:
+                window.state.set_phase(TreatmentPhase.CLEANING, reason)
             if hasattr(window, "screen_state_manager") and window.screen_state_manager is not None:
                 window.screen_state_manager.update_all_screens(TreatmentPhase.CLEANING)
             window._refresh_navigation_bar()
         elif status_code in [2, 3, 4, 5]:
-            window.state.set_phase(TreatmentPhase.PREPARING, reason)
+            if use_gemma:
+                window.state.set_gemma_state(GemmaState.F3, reason=reason, phase_override=TreatmentPhase.PREPARING)
+            else:
+                window.state.set_phase(TreatmentPhase.PREPARING, reason)
             if hasattr(window, "screen_state_manager") and window.screen_state_manager is not None:
                 window.screen_state_manager.update_all_screens(TreatmentPhase.PREPARING)
         else:
@@ -92,17 +99,37 @@ def sync_state_with_hardware(window):
         return
 
     if status_code == 13:
-        window.state.set_phase(TreatmentPhase.READY, reason)
+        if use_gemma:
+            window.state.set_gemma_state(GemmaState.F2, reason=reason, substate="READY", phase_override=TreatmentPhase.READY)
+        else:
+            window.state.set_phase(TreatmentPhase.READY, reason)
         window.screen_state_manager.update_all_screens(TreatmentPhase.READY)
     elif status_code == 14:
-        window.state.set_phase(TreatmentPhase.RUNNING, reason)
+        if use_gemma:
+            window.state.set_gemma_state(GemmaState.F1, reason=reason)
+        else:
+            window.state.set_phase(TreatmentPhase.RUNNING, reason)
         window.screen_state_manager.update_all_screens(TreatmentPhase.RUNNING)
     elif status_code == 15:
-        window.state.set_phase(TreatmentPhase.PAUSED, reason)
+        if use_gemma:
+            window.state.set_gemma_state(GemmaState.A3, reason=reason)
+        else:
+            window.state.set_phase(TreatmentPhase.PAUSED, reason)
         window.screen_state_manager.update_all_screens(TreatmentPhase.PAUSED)
     elif status_code in [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]:
-        window.state.set_phase(TreatmentPhase.PREPARING, reason)
+        if use_gemma:
+            if status_code in (9, 12):
+                window.state.set_gemma_state(GemmaState.D3, reason=reason, phase_override=TreatmentPhase.PREPARING)
+            elif status_code == 10:
+                window.state.set_gemma_state(GemmaState.A4, reason=reason, phase_override=TreatmentPhase.PREPARING)
+            else:
+                window.state.set_gemma_state(GemmaState.F2, reason=reason)
+        else:
+            window.state.set_phase(TreatmentPhase.PREPARING, reason)
         window.screen_state_manager.update_all_screens(TreatmentPhase.PREPARING)
     else:
-        window.state.set_phase(TreatmentPhase.IDLE, "Sincronización inicial - Sin actividad")
+        if use_gemma:
+            window.state.set_gemma_state(GemmaState.A1, reason="Sincronización inicial - Sin actividad")
+        else:
+            window.state.set_phase(TreatmentPhase.IDLE, "Sincronización inicial - Sin actividad")
         window.screen_state_manager.update_all_screens(TreatmentPhase.IDLE)

@@ -344,6 +344,20 @@ class KTVScreen(QWidget):
         elif phase not in (TreatmentPhase.RUNNING, TreatmentPhase.PAUSED):
             lbl_schedule.setText("Próxima medición: No programado")
 
+    def update_gemma_state(self, gemma_state):
+        """Aplica restricciones GEMMA en pantalla Kt/V."""
+        btn = getattr(self, "btn_run_ktv", None)
+        combo = getattr(self, "combo_freq", None)
+        if btn is None or combo is None or not isValid(btn) or not isValid(combo):
+            return
+        code = getattr(gemma_state, "code", None)
+        if code in ("PZ", "D1", "D2", "A5", "F3", "F4"):
+            btn.setEnabled(False)
+            combo.setEnabled(False)
+        elif code == "D3":
+            btn.setEnabled(True)
+            combo.setEnabled(True)
+
     def update_patient_data(self, new_values: dict):
         required_widgets = [
             getattr(self, "display_name", None),

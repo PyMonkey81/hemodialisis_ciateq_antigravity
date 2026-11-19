@@ -4,7 +4,7 @@ from typing import Callable, Dict, Optional
 from PySide6.QtCore import QObject, QTimer, QDateTime, Signal # Import QObject, QTimer, QDateTime, Signal
 from core.ktv.ktv_grafcet import KtvGrafcet, KtvStep # Import KtvGrafcet and KtvStep
 from logic.ktv_calculator import CalculadoraKtV # Import CalculadoraKtV
-from core.state_manager import TreatmentPhase # Import TreatmentPhase
+from core.state_manager import GemmaState, TreatmentPhase # Import TreatmentPhase
 from logic.heitmann import heitmann # Import heitmann
 
 
@@ -326,6 +326,9 @@ class KtvController(QObject): # KtvController ahora hereda de QObject
     def is_therapy_running(self) -> bool:
         """Verifica si la terapia está en estado RUNNING en el main HMI."""
         if not self.main_window: return False
+        gemma_state = getattr(self.main_window.state, "current_gemma_state", None)
+        if gemma_state is not None:
+            return gemma_state in (GemmaState.F1, GemmaState.D3)
         return self.main_window.state.current_phase == TreatmentPhase.RUNNING
     
     def _get_elapsed_therapy_minutes(self) -> float:
@@ -612,11 +615,23 @@ class KtvController(QObject): # KtvController ahora hereda de QObject
             "on_error": self._on_grafcet_error,
         }
 
-    def update_app_state(self, phase: TreatmentPhase):
+    def update_app_state(self, phase: TreatmentPhase, gemma_state: GemmaState = None):
         """
         Método para informar al KtvController de cambios de fase globales en la aplicación.
         Utilizado para pausar/reanudar o abortar mediciones de Kt/V si el estado de la terapia cambia.
         """
+        if gemma_state is not None:
+            if gemma_state == GemmaState.A3:
+                self.pause_measurement()
+            elif gemma_state in (GemmaState.F1, GemmaState.D3):
+                self.resume_measurement()
+            else:
+                self.finalize_delivered_dose()
+                if gemma_state in (GemmaState.PZ, GemmaState.A1, GemmaState.A4, GemmaState.A6, GemmaState.F3):
+                    if self.grafcet.step not in (KtvStep.IDLE, KtvStep.FINISHED, KtvStep.ERROR):
+                        self.abort(f"Terapia finalizada/cambio de estado GEMMA a {gemma_state.code}")
+            return
+
         if phase == TreatmentPhase.PAUSED:
             self.pause_measurement()
         elif phase == TreatmentPhase.RUNNING:

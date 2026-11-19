@@ -85,7 +85,7 @@ import time
 import re
 import platform
 import logging
-from core.state_manager import TreatmentPhase
+from core.state_manager import GemmaState, TreatmentPhase
 logger = logging.getLogger(__name__)
 
 from queue import Queue, Empty
@@ -224,8 +224,15 @@ class BiozUreaController(QObject):
             return
 
         if self.state_manager is not None:
-            if self.state_manager.current_phase not in (TreatmentPhase.RUNNING, TreatmentPhase.PAUSED):
-                logger.warning(f"[BIOZ] Comando '{command_str}' bloqueado. Estado: {self.state_manager.current_phase.name}")
+            gemma_state = getattr(self.state_manager, "current_gemma_state", None)
+            if gemma_state is not None:
+                allowed = gemma_state in (GemmaState.F1, GemmaState.D3, GemmaState.A3)
+                state_label = gemma_state.code
+            else:
+                allowed = self.state_manager.current_phase in (TreatmentPhase.RUNNING, TreatmentPhase.PAUSED)
+                state_label = self.state_manager.current_phase.name
+            if not allowed:
+                logger.warning(f"[BIOZ] Comando '{command_str}' bloqueado. Estado: {state_label}")
                 return
 
         full_command = command_str.encode('ascii') + b'\n'

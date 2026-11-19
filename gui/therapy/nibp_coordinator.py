@@ -1,7 +1,7 @@
 import logging
 
 from connection.nibp_par_communication import NibpParCommunication
-from core.state_manager import TreatmentPhase
+from core.state_manager import GemmaState, TreatmentPhase
 from utilities.platform_runtime import (
     get_runtime_config_path,
     safe_int,
@@ -57,7 +57,11 @@ class NibpCoordinator:
         if not auto_spo2_wanted:
             return
 
-        should_stream = phase in (TreatmentPhase.RUNNING, TreatmentPhase.PAUSED)
+        gemma_state = getattr(self.window.state, "current_gemma_state", None)
+        if gemma_state is not None:
+            should_stream = gemma_state in (GemmaState.F1, GemmaState.D3, GemmaState.A3)
+        else:
+            should_stream = phase in (TreatmentPhase.RUNNING, TreatmentPhase.PAUSED)
         if should_stream and not self.window._nibp_auto_spo2_active:
             self.window._nibp_auto_spo2_active = True
             self.window.nibp.spo2_on()
@@ -79,7 +83,11 @@ class NibpCoordinator:
         Primera toma NIBP_AUTO_FIRST_MEASURE_DELAY_S después de entrar a RUNNING;
         luego una cada interval_min minutos mientras siga en RUNNING.
         """
-        if self.window.state.current_phase != TreatmentPhase.RUNNING:
+        gemma_state = getattr(self.window.state, "current_gemma_state", None)
+        if gemma_state is not None:
+            if gemma_state not in (GemmaState.F1, GemmaState.D3):
+                return
+        elif self.window.state.current_phase != TreatmentPhase.RUNNING:
             return
 
         loaded = safe_json_load(NIBP_CONFIG_PATH, {})
@@ -139,7 +147,13 @@ class NibpCoordinator:
         
         # Calcular elapsed_s (tiempo desde inicio de RUNNING)
         elapsed_s = None
-        if self.window.state.current_phase == TreatmentPhase.RUNNING:
+        gemma_state = getattr(self.window.state, "current_gemma_state", None)
+        is_running = (
+            gemma_state in (GemmaState.F1, GemmaState.D3)
+            if gemma_state is not None
+            else self.window.state.current_phase == TreatmentPhase.RUNNING
+        )
+        if is_running:
             elapsed_s = self.window.treatment_controller.current_elapsed
         
         # Determinar origen (manual o auto)

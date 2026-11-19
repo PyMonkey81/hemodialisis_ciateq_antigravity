@@ -1,5 +1,7 @@
 import logging
 
+from core.state_manager import GemmaState
+
 logger = logging.getLogger(__name__)
 
 
@@ -27,6 +29,13 @@ class ConnectionPresence:
 
         if is_connected:
             logger.info("Enabling UI elements for connected state.")
+            state = getattr(self.window, "state", None)
+            if (
+                state is not None
+                and hasattr(state, "set_gemma_state")
+                and getattr(state, "current_gemma_state", None) == GemmaState.PZ
+            ):
+                state.set_gemma_state(GemmaState.A1, reason="Enlace serial conectado")
 
             # Reaplica configuración persistida al reconectar firmware.
             self.window._apply_therapy_config_to_firmware(force=True)
@@ -49,6 +58,9 @@ class ConnectionPresence:
 
         else:  # ESTADO DESCONECTADO
             logger.warning("Disabling UI elements for disconnected state.")
+            state = getattr(self.window, "state", None)
+            if state is not None and hasattr(state, "set_gemma_state"):
+                state.set_gemma_state(GemmaState.PZ, reason="Enlace serial desconectado")
 
             if hasattr(self.window, 'alarm_system') and self.window.alarm_system:
                 self.window.alarm_system.reset()

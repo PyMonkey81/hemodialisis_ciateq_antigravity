@@ -779,6 +779,13 @@ class CleaningScreen(QWidget):
                 self.btn_mode_group.setExclusive(True)
 
 
+    def update_gemma_state(self, gemma_state):
+        """Detiene limpieza si entra a PZ o falla D1/D2/A5."""
+        if getattr(gemma_state, "code", None) in ("PZ", "D1", "D2", "A5"):
+            if self.cleaning_in_progress:
+                self._stop_cleaning()
+            self.start_button.setEnabled(False)
+
     def update_buttons_state(self, cleaning_active: bool):
         """
         Actualiza el estado de habilitado/deshabilitado de los botones de inicio/detención

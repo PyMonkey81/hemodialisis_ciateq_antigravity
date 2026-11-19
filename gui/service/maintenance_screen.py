@@ -251,6 +251,9 @@ class MaintenanceScreen(QWidget):
     def update_state(self, phase: TreatmentPhase):
         pass
 
+    def update_gemma_state(self, gemma_state):
+        self._gemma_state = gemma_state
+
 
     def apply_theme_styles(self, theme_name: str | None = None):
         tokens = ThemeManager.get_tokens(theme_name)

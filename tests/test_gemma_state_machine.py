@@ -5,10 +5,12 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from types import SimpleNamespace
 
 from core.hardware_state_mapper import HardwareStateMapper
+from core.operator_messages import modo_de, modo_de_gemma
 from core.state_manager import AppStateManager, GemmaFamily, GemmaState, TreatmentPhase
 from core.treatment_controller import TreatmentController
 from gui.screen_state_manager import ScreenStateManager
 from gui.session.active_alarms import ActiveAlarms
+from gui.session.cleaning_session import CleaningSession
 from gui.session.hardware_state_sync import sync_state_with_hardware
 
 
@@ -185,3 +187,36 @@ class TestGemmaAlarmsAndControllerIntegration:
         manager.update_all_screens(sm.current_phase)
         assert ("phase", TreatmentPhase.RUNNING) in calls
         assert ("gemma", GemmaState.D3) in calls
+
+    def test_cleaning_session_uses_gemma_f3_a4_a1(self):
+        sm = AppStateManager()
+        fake_window = SimpleNamespace(
+            state=sm,
+            cleaning_start_time=None,
+            _start_cleaning_logger=lambda: None,
+            _stop_cleaning_logger=lambda: None,
+        )
+        cs = CleaningSession(fake_window)
+        cs._handle_cleaning_status_change(True)
+        assert sm.current_gemma_state == GemmaState.F3
+        assert sm.current_phase == TreatmentPhase.CLEANING
+
+        cs._handle_cleaning_status_change(False)
+        assert sm.current_gemma_state == GemmaState.A1
+        assert sm.current_phase == TreatmentPhase.IDLE
+
+    def test_pz_disconnect_and_reconnect(self):
+        sm = AppStateManager()
+        sm.set_gemma_state(GemmaState.F2, "Preparar")
+        assert sm.set_gemma_state(GemmaState.PZ, "Desconectado") is True
+        assert sm.current_gemma_state == GemmaState.PZ
+        assert sm.set_gemma_state(GemmaState.A1, "Reconectado") is True
+        assert sm.current_gemma_state == GemmaState.A1
+
+    def test_modo_de_gemma(self):
+        assert modo_de_gemma(GemmaState.A1) == "ESPERA"
+        assert modo_de_gemma(GemmaState.F1) == "TERAPIA"
+        assert modo_de_gemma(GemmaState.D3) == "TERAPIA"
+        assert modo_de_gemma(GemmaState.F3) == "LIMPIEZA"
+        assert modo_de_gemma(GemmaState.D1) == "FALLO"
+        assert modo_de(GemmaState.A5) == "FALLO"

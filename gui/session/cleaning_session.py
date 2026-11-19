@@ -2,7 +2,7 @@ import logging
 
 from PySide6.QtCore import QDateTime
 
-from core.state_manager import TreatmentPhase
+from core.state_manager import GemmaState, TreatmentPhase
 
 logger = logging.getLogger(__name__)
 
@@ -24,13 +24,21 @@ class CleaningSession:
         logger.info(f"[CLEANING] Señal recibida → Activo: {is_cleaning_active}")
 
         if is_cleaning_active:
-            self.window.state.set_phase(TreatmentPhase.CLEANING, "Inicio de limpieza")
+            if hasattr(self.window.state, "set_gemma_state"):
+                self.window.state.set_gemma_state(GemmaState.F3, reason="Inicio de limpieza")
+            else:
+                self.window.state.set_phase(TreatmentPhase.CLEANING, "Inicio de limpieza")
             # La hora de inicio de historial debe fijarse en el primer tramo ACTIVO real
             # (cuando CleaningScreen emite cleaning_started_counting al entrar a estado 6).
             self.window.cleaning_start_time = None
             self.window._start_cleaning_logger()
         else:
-            self.window.state.set_phase(TreatmentPhase.IDLE, "Fin de limpieza")
+            if hasattr(self.window.state, "set_gemma_state"):
+                if self.window.state.current_gemma_state == GemmaState.F3:
+                    self.window.state.set_gemma_state(GemmaState.A4, reason="Fin de limpieza")
+                self.window.state.set_gemma_state(GemmaState.A1, reason="Fin de limpieza")
+            else:
+                self.window.state.set_phase(TreatmentPhase.IDLE, "Fin de limpieza")
             self.window._stop_cleaning_logger()
             # self.cleaning_start_time = None # Esto se reinicia al finalizar, lo cual es correcto.
             #                                # Sin embargo, lo mantendremos para el registro en el historial

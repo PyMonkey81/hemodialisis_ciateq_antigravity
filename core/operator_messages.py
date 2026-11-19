@@ -18,7 +18,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Optional, Dict, Any
 
-from core.state_manager import TreatmentPhase
+from core.state_manager import GemmaState, TreatmentPhase
 
 logger = logging.getLogger(__name__)
 
@@ -55,16 +55,29 @@ CATALOG = {
 }
 
 
-def modo_de(fase: TreatmentPhase) -> str:
+def modo_de_gemma(estado: GemmaState) -> str:
+    """Convierte GemmaState a modo de operación ("ESPERA", "TERAPIA", "LIMPIEZA", "FALLO")."""
+    if estado in (GemmaState.PZ, GemmaState.A1, GemmaState.A4, GemmaState.A6, GemmaState.F4):
+        return "ESPERA"
+    if estado in (GemmaState.F1, GemmaState.F2, GemmaState.A2, GemmaState.A3, GemmaState.D3):
+        return "TERAPIA"
+    if estado == GemmaState.F3:
+        return "LIMPIEZA"
+    return "FALLO"
+
+
+def modo_de(fase) -> str:
     """
-    Convierte TreatmentPhase a modo de operación.
+    Convierte TreatmentPhase o GemmaState a modo de operación.
     
     Args:
-        fase: TreatmentPhase enum
+        fase: TreatmentPhase o GemmaState enum
         
     Returns:
         str: "ESPERA", "TERAPIA", "LIMPIEZA" o "FALLO"
     """
+    if isinstance(fase, GemmaState):
+        return modo_de_gemma(fase)
     if fase == TreatmentPhase.IDLE:
         return "ESPERA"
     elif fase in (

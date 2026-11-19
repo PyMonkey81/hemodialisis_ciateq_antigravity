@@ -525,6 +525,24 @@ class ConductivityProfileScreen(QWidget):
         for slider in self.slider_widgets:
             slider.setEnabled(not disabled)
 
+    def update_gemma_state(self, gemma_state):
+        """Deshabilita edición de perfil de conductividad en PZ/F3/D1/D2/A5."""
+        if getattr(gemma_state, "code", None) in ("PZ", "F3", "D1", "D2", "A5"):
+            for widget in [
+                self.btn_accept,
+                self.btn_cancel,
+                self.btn_plus,
+                self.btn_minus,
+                self.btn_adjust,
+                self.btn_type_none,
+                self.btn_type_linear,
+                self.btn_type_exp,
+                self.btn_type_step,
+            ]:
+                widget.setEnabled(False)
+            for slider in self.slider_widgets:
+                slider.setEnabled(False)
+
 
     def _on_adjust_clicked(self):
         """Recalcula las barras según el tipo de perfil actual."""
