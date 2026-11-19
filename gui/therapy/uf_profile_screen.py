@@ -518,6 +518,9 @@ class UFProfileScreen(QWidget):
         ]:
             widget.setEnabled(not disabled)
 
+        for slider in self.slider_widgets:
+            slider.setEnabled(not disabled)
+
     def update_gemma_state(self, gemma_state):
         """Deshabilita edición de perfil UF en PZ/F3/D1/D2/A5."""
         if getattr(gemma_state, "code", None) in ("PZ", "F3", "D1", "D2", "A5"):
@@ -535,9 +538,6 @@ class UFProfileScreen(QWidget):
                 widget.setEnabled(False)
             for slider in getattr(self, "slider_widgets", []):
                 slider.setEnabled(False)
-
-        for slider in self.slider_widgets:
-            slider.setEnabled(not disabled)
 
     def _on_adjust_clicked(self):
         """Recalcula las barras según el tipo de perfil actual."""
