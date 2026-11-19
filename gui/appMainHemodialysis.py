@@ -91,7 +91,6 @@ from gui.screen_state_manager import ScreenStateManager
 from gui.therapy.main_screen import MainScreen
 from gui.therapy.alarms_screen import AlarmsScreen
 from gui.therapy.dialysis_screenV2 import DialysisScreen
-from gui.therapy.treatment_mode_screen import TreatmentModeScreen
 from gui.therapy.ktv_screen import KTVScreen
 from gui.service.options_screen import OptionsScreen
 from gui.service.history_screen import HistoryScreen
@@ -624,9 +623,6 @@ class HemodialysisHMI(QMainWindow):
 
     def show_dialysis_screen(self):
         return self._get_main_shell().show_dialysis_screen()
-
-    def show_treatment_mode_screen(self):
-        return self._get_main_shell().show_treatment_mode_screen()
 
     def show_cleaning_screen(self):
         return self._get_main_shell().show_cleaning_screen()

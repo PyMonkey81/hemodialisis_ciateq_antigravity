@@ -28,7 +28,6 @@ THEMES: List[str] = [
 SCREENS: List[Tuple[str, str]] = [
     ("Inicio", "show_home_screen"),
     ("Diálisis", "show_dialysis_screen"),
-    ("Tipo de Tratamiento", "show_treatment_mode_screen"),
     ("Configuración de terapia", "show_therapy_config_screen"),
     ("Perfil UF", "show_uf_profile_screen"),
     ("Perfil Na+", "show_conductivity_profile_screen"),

@@ -21,6 +21,7 @@ from core.therapy_session_tracker import TherapySessionTracker
 from core.variables_map import VARIABLES
 from gui.components.floating_confirm import FloatingConfirmDialog
 from gui.components.real_time_variables import RealTimeVariablesMonitor
+from gui.components.treatment_mode_modal import TreatmentModeDialog
 from gui.configuration.alarm_screen_config import AlarmScreenConfig
 from gui.configuration.alarm_screen_service_config import AlarmScreenServiceConfig
 from gui.configuration.cleanning_config_screen import CleanningConfigScreen
@@ -46,7 +47,6 @@ from gui.therapy.nibp_history_screen import NibpChartScreen, NibpHistoryScreen
 from gui.therapy.nibp_limits_screen import NibpLimitsScreen
 from gui.therapy.patient_config_screen import PatientConfigScreen
 from gui.therapy.therapy_config_screenV2 import TherapyConfigScreen
-from gui.therapy.treatment_mode_screen import TreatmentModeScreen
 from gui.therapy.uf_profile_screen import UFProfileScreen
 from utilities.platform_runtime import safe_float, safe_int
 
@@ -347,9 +347,15 @@ class MainShell:
                 else:
                     btn.setVisible(True)
 
+    def _open_treatment_mode_dialog(self):
+        current_mode = safe_int(self.window.current_values.get("treatmentModeSelection", 0), 0)
+        dialog = TreatmentModeDialog(parent=self.window, current_mode=current_mode)
+        dialog.request_setpoint_change.connect(self.window._write_setpoint)
+        dialog.exec()
+
     def _on_treatment_mode_label_click(self):
         """Maneja el click en el label de tipo de tratamiento del header.
-        Abre la pantalla de selección de tratamiento si está permitido según la fase actual."""
+        Abre el popup de selección de tratamiento si está permitido según la fase actual."""
         if not self.window.serial_comm or not self.window.serial_comm.is_connected:
             return
 
@@ -357,12 +363,12 @@ class MainShell:
 
         # Permitir cambio solo en IDLE o PREPARING (cuando no está en cebado activo)
         if phase == TreatmentPhase.IDLE:
-            self.window.show_treatment_mode_screen()
+            self._open_treatment_mode_dialog()
         elif phase == TreatmentPhase.PREPARING:
             status = int(self.window.current_values.get("primingProcessStatus", 0))
             if not self.window.hardware_mapper.is_preparing(status):
                 # Solo si se detuvo el cebado
-                self.window.show_treatment_mode_screen()
+                self._open_treatment_mode_dialog()
 
     def _update_treatment_mode_label_state(self):
         """Actualiza el estado (habilitado/deshabilitado) y estilo del label de tipo de tratamiento."""
@@ -1121,11 +1127,6 @@ class MainShell:
         self.window.navigation_buttons["Inicio"].setStyleSheet(self.window.BTN_ENABLED_DEFAULT_STYLE)  # NUEVO: usa el estilo de clase
         self.window._highlight_active_nav_button("Resumen\nTerapia")
 
-    def show_treatment_mode_screen(self):
-        self.window.screen_stack.setCurrentWidget(self.window.treatment_mode_screen)
-        self.window.left_content.show()
-        self.window.right_content.show()
-
     def show_cleaning_screen(self):
         self.window.screen_stack.setCurrentWidget(self.window.cleaning_screen)
         if hasattr(self.window.cleaning_screen, "update_values"):
@@ -1373,13 +1374,6 @@ class MainShell:
         self.window.dialysis_screen.request_boolean_change.connect(self.window._write_boolean_command)
         self.window.dialysis_screen.request_setpoint_change.connect(self.window._write_setpoint)
 
-        self.window.treatment_mode_screen = TreatmentModeScreen(
-            parent=self.window, values_dict=self.window.current_values
-        )
-        self.window.treatment_mode_screen.request_setpoint_change.connect(
-            self.window._write_setpoint
-        )  # Conexión: conecta la señal de pantalla con el método de escritura serial en main
-
         self.window.cleaning_screen = CleaningScreen(parent=self.window, values_dict=self.window.current_values)
         self.window.cleaning_screen.request_setpoint_change.connect(self.window._write_setpoint)
         self.window.cleaning_screen.request_boolean_change.connect(self.window._write_boolean_command)
@@ -1500,7 +1494,6 @@ class MainShell:
         # Add all screens to stacked widget (order matters)
         self.window.screen_stack.addWidget(self.window._main_screen)                 # 0 - Home
         self.window.screen_stack.addWidget(self.window.dialysis_screen)              # 1   funciona
-        self.window.screen_stack.addWidget(self.window.treatment_mode_screen)        # 2 funciona
         self.window.screen_stack.addWidget(self.window.cleaning_screen)              # 3
         self.window.screen_stack.addWidget(self.window.options_screen)               # 4
         self.window.screen_stack.addWidget(self.window.alarms_screen)                # 5
