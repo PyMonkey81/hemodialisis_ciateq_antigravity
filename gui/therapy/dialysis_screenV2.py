@@ -241,6 +241,15 @@ class SimpleValueDisplay(QWidget):
         self.label_value.setText(time_str)
 
 
+class ClickableValueLabel(QLabel):
+    clicked = Signal()
+
+    def mousePressEvent(self, event):
+        if self.isEnabled() and event.button() == Qt.LeftButton:
+            self.clicked.emit()
+        super().mousePressEvent(event)
+
+
 class DialysisScreen(QWidget):
 
     request_boolean_change = Signal(str, bool)
@@ -310,8 +319,10 @@ class DialysisScreen(QWidget):
 
         bfr_value_row = QHBoxLayout()
         bfr_value_row.setSpacing(6)
-        self.bfr_value = QLabel("0")
+        self.bfr_value = ClickableValueLabel("0")
         self.bfr_value.setObjectName("val_large")
+        self.bfr_value.setCursor(Qt.PointingHandCursor)
+        self.bfr_value.clicked.connect(self._open_blood_flow_numpad)
         bfr_unit = QLabel("mL/min")
         self.themed_unit_labels.append(bfr_unit)
         bfr_value_row.addStretch()
@@ -323,28 +334,20 @@ class DialysisScreen(QWidget):
         blood_layout.addLayout(bfr_layout)
 
         bfr_controls_layout = QHBoxLayout()
-        bfr_controls_layout.setSpacing(8)
+        bfr_controls_layout.setSpacing(20)
         self.btn_bfr_minus = QPushButton("−")
-        self.btn_bfr_minus.setFixedSize(64, 56)
+        self.btn_bfr_minus.setFixedSize(100, 62)
         self.btn_bfr_minus.setStyleSheet(self._button_style("nav", True))
         self.btn_bfr_minus.clicked.connect(lambda: self._step_blood_flow(-50.0))
 
-        self.btn_bfr_edit = QPushButton("Modificar\nFlujo de bomba")
-        self.btn_bfr_edit.setFixedHeight(56)
-        self.btn_bfr_edit.setMaximumWidth(175)
-        self.btn_bfr_edit.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
-        self.btn_bfr_edit.setStyleSheet(self._button_style("nav", True))
-        self.btn_bfr_edit.clicked.connect(self._open_blood_flow_numpad)
-
         self.btn_bfr_plus = QPushButton("+")
-        self.btn_bfr_plus.setFixedSize(64, 56)
+        self.btn_bfr_plus.setFixedSize(100, 62)
         self.btn_bfr_plus.setStyleSheet(self._button_style("nav", True))
         self.btn_bfr_plus.clicked.connect(lambda: self._step_blood_flow(50.0))
 
-        self.blood_flow_buttons = [self.btn_bfr_minus, self.btn_bfr_edit, self.btn_bfr_plus]
+        self.blood_flow_buttons = [self.btn_bfr_minus, self.btn_bfr_plus]
         bfr_controls_layout.addStretch()
         bfr_controls_layout.addWidget(self.btn_bfr_minus)
-        bfr_controls_layout.addWidget(self.btn_bfr_edit)
         bfr_controls_layout.addWidget(self.btn_bfr_plus)
         bfr_controls_layout.addStretch()
         blood_layout.addLayout(bfr_controls_layout)
@@ -639,6 +642,7 @@ class DialysisScreen(QWidget):
             f"padding-bottom: 6px; margin-bottom: 4px;"
         )
         for t_lbl in (self.blood_title, self.dialysate_title, self.uf_title, self.vitals_title):
+            t_lbl.setFixedHeight(40)
             t_lbl.setStyleSheet(title_style)
 
         sublabel_style = f"font-size: {lbl_size}; color: {tokens['text_secondary']}; font-weight: 600; border: none;"
@@ -651,7 +655,7 @@ class DialysisScreen(QWidget):
 
         mono = ThemeManager.DEFAULT_MONOSPACE_FONTS
         self.bfr_value.setStyleSheet(
-            f"color: {tokens['val_blood']}; font-family: {mono}; font-size: 56px; font-weight: bold; border: none;"
+            f"color: {tokens['val_blood']}; font-family: {mono}; font-size: 68px; font-weight: bold; border: none;"
         )
         self.temp_value.setStyleSheet(
             f"color: {tokens['val_temp']}; font-family: {mono}; font-size: {large_size}; font-weight: bold; border: none;"
@@ -1071,6 +1075,9 @@ class DialysisScreen(QWidget):
                 self._emit_blood_flow_setpoint(max(0.0, float(new_value)))
 
     def _set_blood_flow_buttons_enabled(self, enabled: bool):
+        if hasattr(self, "bfr_value") and self.bfr_value is not None:
+            self.bfr_value.setEnabled(enabled)
+            self.bfr_value.setCursor(Qt.PointingHandCursor if enabled else Qt.ArrowCursor)
         for btn in getattr(self, "blood_flow_buttons", []):
             btn.setEnabled(enabled)
             btn.setStyleSheet(self._button_style("nav", enabled))
