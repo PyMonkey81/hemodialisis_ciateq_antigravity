@@ -291,7 +291,7 @@ class DialysisScreen(QWidget):
         # ==================== CARD 1: CIRCUITO DE SANGRE ====================
         self.blood_card = QFrame()
         self.blood_card.setObjectName("card")
-        self.blood_card.setMinimumHeight(295)
+        self.blood_card.setMinimumHeight(195)
         blood_layout = QVBoxLayout(self.blood_card)
         blood_layout.setContentsMargins(16, 14, 16, 14)
         blood_layout.setSpacing(10)
@@ -322,56 +322,31 @@ class DialysisScreen(QWidget):
         blood_layout.addLayout(bfr_layout)
 
         bfr_controls_layout = QHBoxLayout()
-        bfr_controls_layout.setSpacing(6)
+        bfr_controls_layout.setSpacing(8)
         self.btn_bfr_minus = QPushButton("−")
-        self.btn_bfr_minus.setFixedHeight(42)
-        self.btn_bfr_minus.setFixedWidth(48)
+        self.btn_bfr_minus.setFixedSize(64, 56)
         self.btn_bfr_minus.setStyleSheet(self._button_style("nav", True))
         self.btn_bfr_minus.clicked.connect(lambda: self._step_blood_flow(-50.0))
 
-        self.btn_bfr_edit = QPushButton("Modificar Flujo Bomba")
-        self.btn_bfr_edit.setFixedHeight(42)
-        self.btn_bfr_edit.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        self.btn_bfr_edit = QPushButton("Modificar\nFlujo de bomba")
+        self.btn_bfr_edit.setFixedHeight(56)
+        self.btn_bfr_edit.setMaximumWidth(175)
+        self.btn_bfr_edit.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
         self.btn_bfr_edit.setStyleSheet(self._button_style("nav", True))
         self.btn_bfr_edit.clicked.connect(self._open_blood_flow_numpad)
 
         self.btn_bfr_plus = QPushButton("+")
-        self.btn_bfr_plus.setFixedHeight(42)
-        self.btn_bfr_plus.setFixedWidth(48)
+        self.btn_bfr_plus.setFixedSize(64, 56)
         self.btn_bfr_plus.setStyleSheet(self._button_style("nav", True))
         self.btn_bfr_plus.clicked.connect(lambda: self._step_blood_flow(50.0))
 
         self.blood_flow_buttons = [self.btn_bfr_minus, self.btn_bfr_edit, self.btn_bfr_plus]
+        bfr_controls_layout.addStretch()
         bfr_controls_layout.addWidget(self.btn_bfr_minus)
         bfr_controls_layout.addWidget(self.btn_bfr_edit)
         bfr_controls_layout.addWidget(self.btn_bfr_plus)
+        bfr_controls_layout.addStretch()
         blood_layout.addLayout(bfr_controls_layout)
-
-        art_p_layout = QHBoxLayout()
-        art_p_label = QLabel("Presión Art.:")
-        self.themed_sublabels.append(art_p_label)
-        art_p_layout.addWidget(art_p_label)
-        self.art_p_value = QLabel("-120 mmHg")
-        art_p_layout.addStretch()
-        art_p_layout.addWidget(self.art_p_value)
-        blood_layout.addLayout(art_p_layout)
-
-        ven_p_layout = QHBoxLayout()
-        ven_p_label = QLabel("Presión Ven.:")
-        self.themed_sublabels.append(ven_p_label)
-        ven_p_layout.addWidget(ven_p_label)
-        self.ven_p_value = QLabel("-80 mmHg")
-        ven_p_layout.addStretch()
-        ven_p_layout.addWidget(self.ven_p_value)
-        blood_layout.addLayout(ven_p_layout)
-
-        air_layout = QHBoxLayout()
-        self.air_indicator = QLabel("DETECTOR DE AIRE")
-        self.air_indicator.setAlignment(Qt.AlignCenter)
-        self.air_indicator.setFixedHeight(40)
-        self.air_indicator.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
-        air_layout.addWidget(self.air_indicator)
-        blood_layout.addLayout(air_layout)
 
         grid_params.addWidget(self.blood_card, 0, 0)
 
@@ -683,13 +658,6 @@ class DialysisScreen(QWidget):
             f"color: {tokens['val_uf']}; font-family: {mono}; font-size: {large_size}; font-weight: bold; border: none;"
         )
 
-        self.art_p_value.setStyleSheet(
-            f"color: {tokens['val_blood']}; font-weight: bold; font-family: {mono}; font-size: {val_size}; border: none;"
-        )
-        self.ven_p_value.setStyleSheet(
-            f"color: {tokens['val_venous']}; font-weight: bold; font-family: {mono}; font-size: {val_size}; border: none;"
-        )
-
         val_secondary_style = (
             f"color: {tokens['val_venous']}; font-weight: bold; font-family: {mono}; font-size: {val_size}; border: none;"
         )
@@ -728,7 +696,8 @@ class DialysisScreen(QWidget):
             QPushButton:hover {{ background-color: {tokens['primary_hover'] if is_mono else tokens['primary']}; }}
         """)
 
-        self.update_air_bubble_indicator(self._last_air_bubble_state)
+        for btn in getattr(self, "blood_flow_buttons", []):
+            btn.setStyleSheet(self._button_style("nav", btn.isEnabled()))
 
         for text, btn in self.action_buttons.items():
             role = btn.property("color_role")
@@ -769,15 +738,12 @@ class DialysisScreen(QWidget):
         self.current_values["CALC_PTM"] = ptm_calculated
 
         parameter_mapping = {
-            "bloodArteryPressureData":  self.art_p_value,
-            "bloodVenousPressureData":  self.ven_p_value,
             "CALC_PTM":                 self.tmp_val,
             "dialyCondVariableData":    self.cond_val,
             "bloodFlowVariableData":    self.bfr_value,
             "balanceChamberSetTiming":  self.dfr_val_label,
             "dialyTempIFProcessData":   self.temp_value,
             "ktv_projectado":           self.ktv_val,
-            "airBubbleInBloodDetected": self.air_indicator,
         }
 
         for tag, widget in parameter_mapping.items():
@@ -789,10 +755,6 @@ class DialysisScreen(QWidget):
             else:
                 value = self.current_values.get(tag, 0.0)
             self._set_label_value(tag, widget, value)
-
-        air_bubble = self.current_values.get("airBubbleInBloodDetected", 0.0)
-        self._last_air_bubble_state = air_bubble
-        self.update_air_bubble_indicator(air_bubble)
 
         if hasattr(self, 'parent_window') and hasattr(self.parent_window, 'state'):
             self.update_state(self.parent_window.state.current_phase)
@@ -812,6 +774,8 @@ class DialysisScreen(QWidget):
             return 0.0
 
     def update_air_bubble_indicator(self, value):
+        if not hasattr(self, "air_indicator") or self.air_indicator is None:
+            return
         tokens = ThemeManager.get_tokens()
         is_mono = bool(tokens.get("monochrome", False))
         if value == 1.0 or value == 1:
