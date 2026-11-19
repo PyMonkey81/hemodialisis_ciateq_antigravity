@@ -4,8 +4,11 @@ from typing import List, Tuple
 from connection.led_bar_controller import LedBarController
 from core.alarm_config_manager import AlarmConfigManager
 from core.alarms import AlarmSystem
+from core.state_manager import GemmaState
 
 logger = logging.getLogger(__name__)
+
+CRITICAL_ALARM_LEVELS = {"CRITICA", "CRÍTICA", "CRITICAL", "ALTA", "HIGH"}
 
 
 class ActiveAlarms:
@@ -96,8 +99,30 @@ class ActiveAlarms:
         if not self.window.active_alarms:
             self.window.buzzer_silenced_by_user = False
 
+        self._sync_gemma_with_alarms(active, name, level)
+
         self.window.refresh_alarms_label()
         self.window.update_led_bar_state()
+
+    def _sync_gemma_with_alarms(self, active: bool, name: str, level: str):
+        """Sincroniza la familia D de GEMMA cuando hay alarmas críticas activas."""
+        state = getattr(self.window, "state", None)
+        if state is None or not hasattr(state, "set_gemma_state"):
+            return
+
+        level_upper = str(level).strip().upper()
+        if active and level_upper in CRITICAL_ALARM_LEVELS:
+            if state.current_gemma_state not in (GemmaState.D1, GemmaState.D2):
+                if state.set_gemma_state(GemmaState.D1, reason=f"Alarma crítica: {name}", substate=name):
+                    state.set_gemma_state(GemmaState.D2, reason=f"Diagnóstico de alarma: {name}", substate=name)
+                    if hasattr(self.window, "screen_state_manager") and self.window.screen_state_manager:
+                        self.window.screen_state_manager.update_all_screens(state.current_phase)
+        elif not self.window.active_alarms and state.current_gemma_state in (GemmaState.D1, GemmaState.D2):
+            if state.current_gemma_state == GemmaState.D1:
+                state.set_gemma_state(GemmaState.D2, reason="Alarmas despejadas → diagnóstico")
+            if state.set_gemma_state(GemmaState.A5, reason="Alarmas normalizadas; listo para recuperación"):
+                if hasattr(self.window, "screen_state_manager") and self.window.screen_state_manager:
+                    self.window.screen_state_manager.update_all_screens(state.current_phase)
 
     def _sync_alarm_values_from_current_state(self):
         """

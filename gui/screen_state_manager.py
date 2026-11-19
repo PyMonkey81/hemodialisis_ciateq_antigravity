@@ -1,56 +1,48 @@
 # gui/screen_state_manager.py
 import logging
+from typing import Optional
 from PySide6.QtCore import QObject
-from core.state_manager import TreatmentPhase
+from core.state_manager import GemmaState, TreatmentPhase
 
 logger = logging.getLogger(__name__)
 
 class ScreenStateManager(QObject):
     """
     Gestor centralizado para actualizar el estado visual de todas las pantallas
-    según el TreatmentPhase actual.
+    según el TreatmentPhase y GemmaState actual.
     """
 
     def __init__(self, main_window):
         super().__init__()
         self.main = main_window
 
-    def update_all_screens(self, phase: TreatmentPhase):
-        """Actualiza todas las pantallas según el estado actual"""
-        logger.debug(f"Actualizando pantallas para estado: {phase.name}")
+    def update_all_screens(self, phase: TreatmentPhase, gemma_state: Optional[GemmaState] = None):
+        """Actualiza todas las pantallas según el estado actual."""
+        if gemma_state is None and hasattr(self.main, "state") and self.main.state is not None:
+            gemma_state = getattr(self.main.state, "current_gemma_state", None)
+        logger.debug(
+            "Actualizando pantallas para estado: %s (GEMMA: %s)",
+            phase.name,
+            gemma_state.code if gemma_state is not None else "N/A",
+        )
 
-        # Pantalla de Diálisis
-        if hasattr(self.main, 'dialysis_screen'):
-            self.main.dialysis_screen.update_state(phase)
-
-        # Pantalla de Limpieza
-        if hasattr(self.main, 'cleaning_screen'):
-            self.main.cleaning_screen.update_state(phase)
-
-        # Pantalla de Mantenimiento
-        if hasattr(self.main, 'maintenance_screen'):
-            self.main.maintenance_screen.update_state(phase)
-
-        # Pantalla de KTV
-        if hasattr(self.main, 'KTVScreen'):
-            self.main.KTVScreen.update_state(phase)
-
-        if hasattr(self.main, "therapy_config_screen"):
-            self.main.therapy_config_screen.update_state(phase)
-
-        if hasattr(self.main, "conductivity_profile_screen"):
-            self.main.conductivity_profile_screen.update_state(phase)
-
-        if hasattr(self.main, "uf_profile_screen"):
-            self.main.uf_profile_screen.update_state(phase)
-
-        if hasattr(self.main, "heparin_config_screen"):
-            self.main.heparin_config_screen.update_state(phase)
-        
-        
-
-        # Se puede agregar pantallas de la siguiente manera 
-        # if hasattr(self.main, 'another_screen'):
-        #     self.main.another_screen.update_state(phase)
+        screen_attrs = (
+            "dialysis_screen",
+            "cleaning_screen",
+            "maintenance_screen",
+            "KTVScreen",
+            "therapy_config_screen",
+            "conductivity_profile_screen",
+            "uf_profile_screen",
+            "heparin_config_screen",
+        )
+        for attr in screen_attrs:
+            screen = getattr(self.main, attr, None)
+            if screen is None:
+                continue
+            if hasattr(screen, "update_state"):
+                screen.update_state(phase)
+            if gemma_state is not None and hasattr(screen, "update_gemma_state"):
+                screen.update_gemma_state(gemma_state)
 
         logger.debug(f"Actualización de pantallas completada para {phase.name}")

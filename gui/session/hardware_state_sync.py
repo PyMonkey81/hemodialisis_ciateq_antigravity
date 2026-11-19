@@ -1,6 +1,6 @@
 import logging
 
-from core.state_manager import TreatmentPhase
+from core.state_manager import GemmaState, TreatmentPhase
 from utilities.platform_runtime import safe_int
 
 logger = logging.getLogger(__name__)
@@ -27,6 +27,38 @@ def sync_state_with_hardware(window):
 
     mapper = getattr(window, "hardware_mapper", None)
     if mapper is not None:
+        if hasattr(mapper, "get_gemma_state") and hasattr(window.state, "set_gemma_state"):
+            target_gemma, target_phase, display_text = mapper.get_gemma_state(status_code, treatment_mode)
+            if target_gemma == GemmaState.F3:
+                window.state.set_gemma_state(
+                    GemmaState.F3,
+                    reason=reason,
+                    substate=display_text,
+                    phase_override=target_phase,
+                )
+                if hasattr(window, "current_process_status") and window.current_process_status is not None:
+                    window.current_process_status.setText(display_text)
+                if hasattr(window, "screen_state_manager") and window.screen_state_manager is not None:
+                    window.screen_state_manager.update_all_screens(target_phase)
+                window._refresh_navigation_bar()
+                return
+            if target_phase == TreatmentPhase.IDLE and status_code not in (1, 16):
+                window.state.set_gemma_state(
+                    GemmaState.A1,
+                    reason="Sincronización inicial - Sin actividad",
+                    substate="ESPERA",
+                )
+            else:
+                window.state.set_gemma_state(
+                    target_gemma,
+                    reason=reason,
+                    substate=display_text,
+                    phase_override=target_phase,
+                )
+            if hasattr(window, "screen_state_manager") and window.screen_state_manager is not None:
+                window.screen_state_manager.update_all_screens(window.state.current_phase)
+            return
+
         target_phase = mapper.get_phase(status_code, treatment_mode)
         if target_phase == TreatmentPhase.CLEANING:
             window.state.set_phase(TreatmentPhase.CLEANING, reason)

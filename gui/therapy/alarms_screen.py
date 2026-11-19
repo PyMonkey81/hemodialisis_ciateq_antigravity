@@ -448,6 +448,15 @@ class AlarmsScreen(QWidget):
                 
                 if self.parent_window and hasattr(self.parent_window, 'show_info_message'):
                     self.parent_window.show_info_message(f"{unacked_count} alarma(s) reconocida(s). Buzzer silenciado.", 4000)
+
+                state = getattr(self.parent_window, "state", None) if self.parent_window else None
+                if (
+                    state is not None
+                    and hasattr(state, "recover_from_fault")
+                    and getattr(state, "current_gemma_state", None) is not None
+                    and state.current_gemma_state.code == "A5"
+                ):
+                    state.recover_from_fault(resume_to_pause=False, reason="Operador reconoció alarmas en A5")
         else:
             if self.parent_window and hasattr(self.parent_window, 'show_info_message'):
                 self.parent_window.show_info_message("Reconocimiento de alarmas cancelado.", 3000)

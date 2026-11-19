@@ -16,7 +16,7 @@ from PySide6.QtWidgets import (
 )
 
 from core.nibp_pressure_history import NibpPressureHistory
-from core.state_manager import TreatmentPhase
+from core.state_manager import GemmaState, TreatmentPhase
 from core.therapy_session_tracker import TherapySessionTracker
 from core.variables_map import VARIABLES
 from gui.components.floating_confirm import FloatingConfirmDialog
@@ -531,6 +531,24 @@ class MainShell:
                 if text == "Limpieza":
                     enabled = (treatment_mode == 3)
 
+            # ==================== REGLAS GEMMA ESPECÍFICAS ====================
+            gemma_state = getattr(self.window.state, "current_gemma_state", None)
+            if gemma_state in (GemmaState.D1, GemmaState.D2):
+                enabled = text in ["Resumen\nTerapia", "Alarmas", "Historial", "Servicio"]
+            elif gemma_state == GemmaState.A5:
+                enabled = text in [
+                    "Inicio",
+                    "Resumen\nTerapia",
+                    "Alarmas",
+                    "Historial",
+                    "Servicio",
+                    "Finalizar\nTerapia",
+                ]
+            elif gemma_state == GemmaState.D3:
+                enabled = text in ["Diálisis", "Resumen\nTerapia", "Alarmas", "Historial", "Finalizar\nTerapia"]
+            elif gemma_state == GemmaState.F4:
+                enabled = text in ["Inicio", "Resumen\nTerapia", "Servicio", "Alarmas", "Historial"]
+
             # Aplicar estado
             btn.setEnabled(enabled)
 
@@ -1017,12 +1035,18 @@ class MainShell:
         self.window._apply_home_chrome()
 
     def show_home_screen(self):
+        state = getattr(self.window, "state", None)
+        if state is not None and getattr(state, "current_gemma_state", None) == GemmaState.F4:
+            state.set_gemma_state(GemmaState.A1, reason="Salida de Servicio/Verificación")
         self.window.screen_stack.setCurrentIndex(self.window.INDEX_HOME)
         self.window.right_content.hide()
         self.window.left_content.hide()
         self.window._highlight_active_nav_button("Inicio")
 
     def show_dialysis_screen(self):
+        state = getattr(self.window, "state", None)
+        if state is not None and getattr(state, "current_gemma_state", None) == GemmaState.F4:
+            state.set_gemma_state(GemmaState.A1, reason="Salida de Servicio/Verificación")
         self.window.screen_stack.setCurrentWidget(self.window.dialysis_screen)
         if hasattr(self.window.dialysis_screen, "update_values"):
             self.window.dialysis_screen.update_values(self.window.current_values)
@@ -1048,6 +1072,9 @@ class MainShell:
         self.window._highlight_active_nav_button("Limpieza")
 
     def show_options_screen(self):
+        state = getattr(self.window, "state", None)
+        if state is not None and getattr(state, "current_gemma_state", None) == GemmaState.A1:
+            state.set_gemma_state(GemmaState.F4, reason="Entrada a Servicio/Verificación")
         self.window.screen_stack.setCurrentWidget(self.window.options_screen)
         self.window.left_content.show()
         self.window.right_content.show()
