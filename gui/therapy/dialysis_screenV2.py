@@ -291,7 +291,7 @@ class DialysisScreen(QWidget):
         # ==================== CARD 1: CIRCUITO DE SANGRE ====================
         self.blood_card = QFrame()
         self.blood_card.setObjectName("card")
-        self.blood_card.setMinimumHeight(195)
+        self.blood_card.setMinimumHeight(295)
         blood_layout = QVBoxLayout(self.blood_card)
         blood_layout.setContentsMargins(16, 14, 16, 14)
         blood_layout.setSpacing(10)
@@ -304,6 +304,7 @@ class DialysisScreen(QWidget):
         bfr_v = QVBoxLayout()
         bfr_v.setSpacing(4)
         lbl_bfr_cap = QLabel("FLUJO DE SANGRE (Qb)")
+        lbl_bfr_cap.setAlignment(Qt.AlignCenter)
         self.themed_sublabels.append(lbl_bfr_cap)
         bfr_v.addWidget(lbl_bfr_cap)
 
@@ -313,12 +314,12 @@ class DialysisScreen(QWidget):
         self.bfr_value.setObjectName("val_large")
         bfr_unit = QLabel("mL/min")
         self.themed_unit_labels.append(bfr_unit)
+        bfr_value_row.addStretch()
         bfr_value_row.addWidget(self.bfr_value)
         bfr_value_row.addWidget(bfr_unit)
         bfr_value_row.addStretch()
         bfr_v.addLayout(bfr_value_row)
         bfr_layout.addLayout(bfr_v)
-        bfr_layout.addStretch()
         blood_layout.addLayout(bfr_layout)
 
         bfr_controls_layout = QHBoxLayout()
@@ -347,6 +348,7 @@ class DialysisScreen(QWidget):
         bfr_controls_layout.addWidget(self.btn_bfr_plus)
         bfr_controls_layout.addStretch()
         blood_layout.addLayout(bfr_controls_layout)
+        blood_layout.addStretch()
 
         grid_params.addWidget(self.blood_card, 0, 0)
 
@@ -649,7 +651,7 @@ class DialysisScreen(QWidget):
 
         mono = ThemeManager.DEFAULT_MONOSPACE_FONTS
         self.bfr_value.setStyleSheet(
-            f"color: {tokens['val_blood']}; font-family: {mono}; font-size: {large_size}; font-weight: bold; border: none;"
+            f"color: {tokens['val_blood']}; font-family: {mono}; font-size: 56px; font-weight: bold; border: none;"
         )
         self.temp_value.setStyleSheet(
             f"color: {tokens['val_temp']}; font-family: {mono}; font-size: {large_size}; font-weight: bold; border: none;"

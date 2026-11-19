@@ -54,6 +54,7 @@ from PySide6.QtWidgets import (
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QFont
 from gui.components.floating_message import FloatingMessage
+from gui.theme_manager import ThemeManager
 # from pyqtgraph import colors
 
 
@@ -120,12 +121,42 @@ class NumpadDialog(QDialog):
     }
 
 
-    def __init__(self, parent=None, initial_value: str = "", title: str = "Ingrese Valor", theme: str = "light", allow_negative: bool = False):
+    @classmethod
+    def _colors_from_theme_manager(cls) -> dict:
+        t = ThemeManager.get_tokens()
+        is_mono = bool(t.get("monochrome", False))
+        return {
+            "dialog_bg": t.get("bg_card", t.get("bg_main", "#ebebeb")),
+            "dialog_border": t.get("border_strong", t.get("border_card", "#9ca3af")),
+            "title_bg": t.get("bg_header", t.get("bg_card", "#ebebeb")),
+            "title_color": t.get("text_primary", "#1e293b"),
+            "display_bg": t.get("bg_card_alt", t.get("bg_card", "#ffffff")),
+            "display_color": t.get("text_primary", "#1e293b"),
+            "display_border": t.get("border_input", t.get("border_card", "#9ca3af")),
+            "button_bg": t.get("bg_card_alt", t.get("bg_card", "#f3f4f6")),
+            "button_color": t.get("text_primary", "#1e293b"),
+            "button_border": t.get("border_input", t.get("border_card", "#d1d5db")),
+            "button_hover": t.get("table_sel_bg", t.get("primary_hover", "#e5e7eb")),
+            "button_pressed": t.get("primary", "#22d3ee"),
+            "backspace_bg": t.get("bg_card_alt", "#D9E0E8") if is_mono else t.get("danger", "#ef4444"),
+            "backspace_color": t.get("text_primary", "#374151") if is_mono else "#ffffff",
+            "backspace_hover": t.get("primary_hover", "#dc2626"),
+            "backspace_pressed": t.get("primary_pressed", "#b91c1c"),
+            "cancel_bg": t.get("nav_btn_disabled", "#64748b"),
+            "cancel_color": t.get("text_primary", "#ffffff") if is_mono else "#ffffff",
+            "accept_bg": t.get("primary", "#22c55e") if is_mono else t.get("success", "#22c55e"),
+            "accept_color": t.get("text_primary", "#ffffff") if is_mono else "#ffffff",
+        }
+
+    def __init__(self, parent=None, initial_value: str = "", title: str = "Ingrese Valor", theme: str | None = None, allow_negative: bool = False):
         super().__init__(parent)
         self.setWindowTitle(title)
-        self.theme = theme  # ← AGREGAR
+        self.theme = theme
         self.allow_negative = bool(allow_negative)
-        colors = self.THEMES[theme]  # ← AGREGAR
+        colors = self._colors_from_theme_manager() if theme is None else {
+            **self._colors_from_theme_manager(),
+            **self.THEMES.get(theme, {}),
+        }
 
 
         # Frameless + modal for full touch experience
@@ -236,7 +267,7 @@ class NumpadDialog(QDialog):
                         border: 2px solid {colors['button_border']};
                     }}
                     QPushButton:hover {{ background-color: {colors['button_hover']}; }}
-                    QPushButton:pressed {{ background-color: #22d3ee; border-color: #22d3ee; }}
+                    QPushButton:pressed {{ background-color: {colors['button_pressed']}; border-color: {colors['button_pressed']}; }}
                 """)
                 if key == '+/−':
                     btn.clicked.connect(self._toggle_sign)
@@ -255,18 +286,18 @@ class NumpadDialog(QDialog):
         cancel_btn = QPushButton("Cancelar")
         cancel_btn.setFixedHeight(70)
         cancel_btn.setFont(QFont("Arial", 24, QFont.Bold))
-        cancel_btn.setStyleSheet("""
-            QPushButton {
+        cancel_btn.setStyleSheet(f"""
+            QPushButton {{
                 font-size: 24px;
                 font-family: "Arial";
                 font-weight: bold;
-                background-color: #64748b;
-                color: #ffffff;
+                background-color: {colors['cancel_bg']};
+                color: {colors['cancel_color']};
                 border-radius: 12px;
                 border: none;
-            }
-            QPushButton:hover { background-color: #475569; }
-            QPushButton:pressed { background-color: #334155; }
+            }}
+            QPushButton:hover {{ background-color: {colors['button_hover']}; }}
+            QPushButton:pressed {{ background-color: {colors['button_pressed']}; }}
         """)
         cancel_btn.clicked.connect(self.reject)
         action_layout.addWidget(cancel_btn)
@@ -274,18 +305,18 @@ class NumpadDialog(QDialog):
         accept_btn = QPushButton("ACEPTAR")
         accept_btn.setFixedHeight(70)
         accept_btn.setFont(QFont("Arial", 24, QFont.Bold))
-        accept_btn.setStyleSheet("""
-            QPushButton {
+        accept_btn.setStyleSheet(f"""
+            QPushButton {{
                 font-size: 24px;
                 font-family: "Arial";
                 font-weight: bold;
-                background-color: #22c55e;
-                color: #ffffff;
+                background-color: {colors['accept_bg']};
+                color: {colors['accept_color']};
                 border-radius: 12px;
                 border: none;
-            }
-            QPushButton:hover { background-color: #16a34a; }
-            QPushButton:pressed { background-color: #15803d; }
+            }}
+            QPushButton:hover {{ background-color: {colors['button_hover']}; }}
+            QPushButton:pressed {{ background-color: {colors['button_pressed']}; }}
         """)
         accept_btn.clicked.connect(self.accept)
         action_layout.addWidget(accept_btn)
