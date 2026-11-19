@@ -199,7 +199,6 @@ class TherapyConfigScreen(QWidget):
         params_layout.addWidget(title)
 
         # Crear inputs (por si acaso no existen)
-        self.input_blood_flow = ClickableLineEdit("0.0")
         self.input_dialysate_flow = ClickableLineEdit("0.0")
         self.lbl_input_UF = ClickableLineEdit("0.0")
         self.input_temperature = ClickableLineEdit("0.0")
@@ -208,7 +207,6 @@ class TherapyConfigScreen(QWidget):
 
         # Campos
         fields = [
-            ("Flujo de Sangre (Qb, mL/min):", self.input_blood_flow, "bloodFlowControlSetPoint", "Flujo de Sangre (Qb)"),
             ("Flujo Dializante (Qd, mL/min):", self.input_dialysate_flow, None, None),
             ("Objetivo UF (L/h):", self.lbl_input_UF, None, None),
             ("Temperatura (°C):", self.input_temperature, "dialyTempControlSetPoint", "Temperatura"),
@@ -223,9 +221,7 @@ class TherapyConfigScreen(QWidget):
             row.addWidget(lbl)
 
             # Conexiones
-            if widget == self.input_blood_flow:
-                widget.clicked.connect(lambda t=tag, w=widget, n=numpad_title: self.open_numpad(t, w, n))            
-            elif widget == self.input_dialysate_flow:
+            if widget == self.input_dialysate_flow:
                 widget.clicked.connect(self._handle_cb_flow_input)
             elif widget == self.lbl_input_UF:
                 widget.clicked.connect(self._handle_uf_flow_input)
@@ -315,7 +311,7 @@ class TherapyConfigScreen(QWidget):
                 background: {bg_card};
             }}
         """
-        for widget in [self.input_blood_flow, self.input_dialysate_flow,
+        for widget in [self.input_dialysate_flow,
                        self.lbl_input_UF, self.input_temperature, self.input_conductivity,
                        self.input_duration]:
             widget.setStyleSheet(input_style)
@@ -614,7 +610,6 @@ class TherapyConfigScreen(QWidget):
         self.current_values.get("dialyFilterFillButton", 0.0)
         self.current_values.get("bloodPumpStartButton", 0.0)
         self.current_values.get("bloodPumpStopButton", 0.0)
-        self._update_input_display(self.input_blood_flow, "bloodFlowControlSetPoint")
         self._update_input_display(self.input_temperature, "dialyTempControlSetPoint")
         self._update_input_display(self.input_conductivity, "dialyCondControlSetPoint")
         self._update_input_display(self.input_dialysate_flow, self.current_values.get("balanceChamberSetTiming", 0.0)) 
@@ -815,7 +810,7 @@ class TherapyConfigScreen(QWidget):
         # Mantener inputs habilitados incluso durante terapia activa (RUNNING/PAUSED)
         enabled_inputs = phase not in (TreatmentPhase.CLEANING, TreatmentPhase.ERROR)
 
-        for widget in [self.input_blood_flow, self.input_dialysate_flow,
+        for widget in [self.input_dialysate_flow,
                        self.lbl_input_UF, self.input_temperature, self.input_conductivity,
                        self.input_duration]:
             if hasattr(widget, 'setEnabled'):
@@ -832,7 +827,6 @@ class TherapyConfigScreen(QWidget):
         code = getattr(gemma_state, "code", None)
         if code in ("PZ", "F3", "D1", "D2", "A5"):
             for widget in [
-                self.input_blood_flow,
                 self.input_dialysate_flow,
                 self.lbl_input_UF,
                 self.input_temperature,

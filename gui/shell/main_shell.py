@@ -1306,6 +1306,7 @@ class MainShell:
         # # Therapy & service screens
         self.window.dialysis_screen = DialysisScreen(parent=self.window, values_dict=self.window.current_values)
         self.window.dialysis_screen.request_boolean_change.connect(self.window._write_boolean_command)
+        self.window.dialysis_screen.request_setpoint_change.connect(self.window._write_setpoint)
 
         self.window.treatment_mode_screen = TreatmentModeScreen(
             parent=self.window, values_dict=self.window.current_values

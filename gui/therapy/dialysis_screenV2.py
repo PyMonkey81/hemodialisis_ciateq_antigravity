@@ -11,6 +11,7 @@ from PySide6.QtGui import QColor, QFont, QPainter, QPen, QPainterPath
 import pyqtgraph as pg
 import numpy as np
 from collections import deque
+from gui.components.numpad_modal import NumpadDialog
 from gui.components.ui_components import LabeledParameterWidget, LabeledTimeInput
 from gui.theme_manager import ThemeManager
 from core.state_manager import TreatmentPhase
@@ -243,6 +244,7 @@ class SimpleValueDisplay(QWidget):
 class DialysisScreen(QWidget):
 
     request_boolean_change = Signal(str, bool)
+    request_setpoint_change = Signal(str, float)
 
     def __init__(self, parent=None, values_dict=None):
         super().__init__(parent)
@@ -318,6 +320,32 @@ class DialysisScreen(QWidget):
         bfr_layout.addLayout(bfr_v)
         bfr_layout.addStretch()
         blood_layout.addLayout(bfr_layout)
+
+        bfr_controls_layout = QHBoxLayout()
+        bfr_controls_layout.setSpacing(6)
+        self.btn_bfr_minus = QPushButton("−")
+        self.btn_bfr_minus.setFixedHeight(42)
+        self.btn_bfr_minus.setFixedWidth(48)
+        self.btn_bfr_minus.setStyleSheet(self._button_style("nav", True))
+        self.btn_bfr_minus.clicked.connect(lambda: self._step_blood_flow(-50.0))
+
+        self.btn_bfr_edit = QPushButton("Modificar Flujo Bomba")
+        self.btn_bfr_edit.setFixedHeight(42)
+        self.btn_bfr_edit.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        self.btn_bfr_edit.setStyleSheet(self._button_style("nav", True))
+        self.btn_bfr_edit.clicked.connect(self._open_blood_flow_numpad)
+
+        self.btn_bfr_plus = QPushButton("+")
+        self.btn_bfr_plus.setFixedHeight(42)
+        self.btn_bfr_plus.setFixedWidth(48)
+        self.btn_bfr_plus.setStyleSheet(self._button_style("nav", True))
+        self.btn_bfr_plus.clicked.connect(lambda: self._step_blood_flow(50.0))
+
+        self.blood_flow_buttons = [self.btn_bfr_minus, self.btn_bfr_edit, self.btn_bfr_plus]
+        bfr_controls_layout.addWidget(self.btn_bfr_minus)
+        bfr_controls_layout.addWidget(self.btn_bfr_edit)
+        bfr_controls_layout.addWidget(self.btn_bfr_plus)
+        blood_layout.addLayout(bfr_controls_layout)
 
         art_p_layout = QHBoxLayout()
         art_p_label = QLabel("Presión Art.:")
@@ -1059,12 +1087,37 @@ class DialysisScreen(QWidget):
             btn_stop_priming.setEnabled(enable_stop_priming)
             btn_stop_priming.setStyleSheet(self._button_style("nav", enable_stop_priming))
 
+    def _emit_blood_flow_setpoint(self, new_value: float):
+        value = max(0.0, float(new_value))
+        self.current_values["bloodFlowControlSetPoint"] = value
+        self.request_setpoint_change.emit("bloodFlowControlSetPoint", value)
+
+    def _step_blood_flow(self, delta: float):
+        current = safe_float(self.current_values.get("bloodFlowControlSetPoint", 0.0), 0.0)
+        self._emit_blood_flow_setpoint(max(0.0, current + delta))
+
+    def _open_blood_flow_numpad(self):
+        current = safe_float(self.current_values.get("bloodFlowControlSetPoint", 0.0), 0.0)
+        dialog = NumpadDialog(self, initial_value=f"{current:g}", title="Flujo de Sangre (Qb)")
+        if dialog.exec():
+            new_value = dialog.get_value()
+            if new_value is not None:
+                self._emit_blood_flow_setpoint(max(0.0, float(new_value)))
+
+    def _set_blood_flow_buttons_enabled(self, enabled: bool):
+        for btn in getattr(self, "blood_flow_buttons", []):
+            btn.setEnabled(enabled)
+            btn.setStyleSheet(self._button_style("nav", enabled))
+
     def update_state(self, phase: TreatmentPhase):
         treatment_mode_selection = self.current_values.get("treatmentModeSelection", 0.0)
         if int(treatment_mode_selection or 0) == 3:
             self.set_priming_buttons_state(False, False)
             self.set_start_stop_buttons_state(False, False, False)
+            self._set_blood_flow_buttons_enabled(False)
             return
+
+        self._set_blood_flow_buttons_enabled(phase not in (TreatmentPhase.CLEANING, TreatmentPhase.ERROR))
 
         if hasattr(self.parent_window, '_can_start_treatment'):
             can_start = self.parent_window._can_start_treatment()
@@ -1097,6 +1150,7 @@ class DialysisScreen(QWidget):
     def update_gemma_state(self, gemma_state):
         """Aplica restricciones específicas de GEMMA (D1/D2/A5/PZ/F4/D3)."""
         code = getattr(gemma_state, "code", None)
+        self._set_blood_flow_buttons_enabled(code not in ("PZ", "F3", "D1", "D2", "A5"))
         if code in ("PZ", "D1", "D2", "A5", "F4"):
             self.set_priming_buttons_state(False, False)
             self.set_start_stop_buttons_state(False, False, False)
