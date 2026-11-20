@@ -41,6 +41,7 @@ for _parts in STARTUP_DATA_DIRS:
 
 LOG_DIR = get_runtime_data_path("var", "log")
 LOG_FILE = get_runtime_data_path("var", "log", "hemodialisis.log")
+FAULT_LOG_FILE = get_runtime_data_path("var", "log", "hemodialisis_fault.log")
 
 max_log_size = 5 * 1024 * 1024  # 5 MB
 backup_count = 2
@@ -55,7 +56,7 @@ root_logger.addHandler(handler)
 
 logger = logging.getLogger(__name__)
 
-_FAULT_LOG_STREAM = open(LOG_FILE, "a", encoding="utf-8")
+_FAULT_LOG_STREAM = open(FAULT_LOG_FILE, "a", encoding="utf-8")
 faulthandler.enable(file=_FAULT_LOG_STREAM)
 logger.info(f"Log de errores: {Path(LOG_FILE).resolve()}")
 print(f"Log de errores: {Path(LOG_FILE).resolve()}")
