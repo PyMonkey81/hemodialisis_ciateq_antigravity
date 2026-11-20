@@ -6,12 +6,27 @@ Pantalla de inicio / bienvenida de la interfaz HMI modernizada y compatible con 
 """
 
 from PySide6.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout, QLabel, QFrame, QSizePolicy
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, Signal
+import json
 import logging
+import time
 from _version import __version__
+from core.state_manager import GemmaState, TreatmentPhase
+from gui.components.floating_message import FloatingMessage
+from gui.components.numpad_modal import NumpadDialog
 from gui.theme_manager import ThemeManager
+from utilities.platform_runtime import get_runtime_data_path
 
 logger = logging.getLogger(__name__)
+
+
+class _ClickableBrandLabel(QLabel):
+    clicked = Signal()
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.LeftButton:
+            self.clicked.emit()
+        super().mousePressEvent(event)
 
 
 class MainScreen(QWidget):
@@ -21,6 +36,8 @@ class MainScreen(QWidget):
 
     def __init__(self):
         super().__init__()
+        self._service_tap_count = 0
+        self._service_last_tap_ms = 0.0
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
         self.setup_ui()
 
@@ -51,8 +68,9 @@ class MainScreen(QWidget):
         hero_layout.addWidget(self.title_label)
 
         # Subtítulo / Marca
-        self.subtitle_label = QLabel("Yeztli")
+        self.subtitle_label = _ClickableBrandLabel("Yeztli")
         self.subtitle_label.setAlignment(Qt.AlignCenter)
+        self.subtitle_label.clicked.connect(self._on_brand_tapped)
         hero_layout.addWidget(self.subtitle_label)
 
         # Separador decorativo
@@ -105,6 +123,66 @@ class MainScreen(QWidget):
         main_layout.addWidget(self.hero_card, alignment=Qt.AlignCenter)
         main_layout.addStretch(1)
         logger.info("MainScreen initialized successfully.")
+
+    def _is_therapy_running_or_paused(self) -> bool:
+        main_win = self.window()
+        state = getattr(main_win, "state", None)
+        if state is None:
+            return False
+        gemma_state = getattr(state, "current_gemma_state", None)
+        if gemma_state is not None:
+            return gemma_state in (GemmaState.F1, GemmaState.D3, GemmaState.A3)
+        return getattr(state, "current_phase", None) in (TreatmentPhase.RUNNING, TreatmentPhase.PAUSED)
+
+    @staticmethod
+    def _load_or_create_service_code() -> str:
+        cfg_path = get_runtime_data_path("config", "service_access.json")
+        if not cfg_path.exists():
+            cfg_path.parent.mkdir(parents=True, exist_ok=True)
+            with open(cfg_path, "w", encoding="utf-8") as f:
+                json.dump({"code": "2300"}, f, indent=2)
+            return "2300"
+        try:
+            with open(cfg_path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            return str(data.get("code", "2300"))
+        except Exception:
+            return "2300"
+
+    def _show_invalid_code_message(self):
+        main_win = self.window()
+        if main_win is not None and hasattr(main_win, "show_warning_message"):
+            main_win.show_warning_message("Código incorrecto", 3000)
+        else:
+            FloatingMessage(self).show_warning_message("Código incorrecto", 3000)
+
+    def _on_brand_tapped(self):
+        if self._is_therapy_running_or_paused():
+            self._service_tap_count = 0
+            return
+
+        # La entrada al modo servicio queda descrita en el manual de operación.
+        now_ms = time.monotonic() * 1000.0
+        if self._service_tap_count > 0 and (now_ms - self._service_last_tap_ms) > 2000.0:
+            self._service_tap_count = 0
+
+        self._service_tap_count += 1
+        self._service_last_tap_ms = now_ms
+
+        if self._service_tap_count < 5:
+            return
+
+        self._service_tap_count = 0
+        expected_code = self._load_or_create_service_code()
+        dialog = NumpadDialog(self.window(), initial_value="", title="Código de Servicio")
+        if dialog.exec():
+            entered = dialog.display.text().strip()
+            if entered == expected_code:
+                main_win = self.window()
+                if main_win is not None and hasattr(main_win, "show_options_screen"):
+                    main_win.show_options_screen()
+                return
+        self._show_invalid_code_message()
 
     def apply_theme_styles(self, theme_name: str | None = None):
         tokens = ThemeManager.get_tokens(theme_name)

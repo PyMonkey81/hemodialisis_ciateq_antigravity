@@ -344,7 +344,7 @@ class MainShell:
         for text, btn in getattr(self.window, "navigation_buttons", {}).items():
             if btn is not None:
                 if on_home:
-                    btn.setVisible(text in ("Diálisis", "Resumen\nTerapia", "Servicio"))
+                    btn.setVisible(text in ("Diálisis", "Resumen\nTerapia"))
                 else:
                     btn.setVisible(True)
 
@@ -1111,7 +1111,6 @@ class MainShell:
             ("Iniciar\nTratamiento", "#39ec21", self.window.start_treatment),
             ("Finalizar\nTerapia", "#DD2911", self.window._confirm_end_therapy),
             ("Limpieza", "#06298a", self.window.show_cleaning_screen),
-            ("Servicio", "#06298a", self.window.show_options_screen),
             ("Alarmas", "#06298a", self.window.show_alarms_screen),
             ("Historial", "#06298a", self.window.show_history_screen),
         ]
