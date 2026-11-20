@@ -975,6 +975,7 @@ class MainShell:
         stack_palette.setColor(self.window.screen_stack.backgroundRole(), QColor("#FCFCFC"))
         self.window.screen_stack.setPalette(stack_palette)
         self.window._main_screen = MainScreen()
+        self.window._main_screen.service_access_granted.connect(self.window.show_options_screen)
         self.window.screen_stack.addWidget(self.window._main_screen)
         self.window.main_layout.addWidget(self.window.screen_stack, 1, 1, 1, 4)
         # ==============================================2===========================================

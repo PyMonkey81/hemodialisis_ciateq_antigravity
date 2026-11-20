@@ -34,6 +34,8 @@ class MainScreen(QWidget):
     Widget principal de bienvenida de la máquina de hemodiálisis.
     """
 
+    service_access_granted = Signal()
+
     def __init__(self):
         super().__init__()
         self._service_tap_count = 0
@@ -178,9 +180,8 @@ class MainScreen(QWidget):
         if dialog.exec():
             entered = dialog.display.text().strip()
             if entered == expected_code:
-                main_win = self.window()
-                if main_win is not None and hasattr(main_win, "show_options_screen"):
-                    main_win.show_options_screen()
+                logger.info("[SERVICE-ACCESS] Código correcto, abriendo pantalla de servicio")
+                self.service_access_granted.emit()
                 return
         self._show_invalid_code_message()
 
