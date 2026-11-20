@@ -255,11 +255,11 @@ class MainShell:
             self.window.footer_bar.setStyleSheet(f"background: {bg_header}; border-top: 1px solid {border};")
         if hasattr(self.window, "footer_notice_label") and self.window.footer_notice_label is not None:
             self.window.footer_notice_label.setStyleSheet(
-                f"color: {text_secondary}; font-size: 16px; font-weight: 600; background: transparent; border: none;"
+                f"color: {text_secondary}; font-size: 20px; font-weight: 600; background: transparent; border: none;"
             )
         if hasattr(self.window, "footer_datetime_label") and self.window.footer_datetime_label is not None:
             self.window.footer_datetime_label.setStyleSheet(
-                f"color: {text_primary}; font-size: 16px; font-weight: bold; background: transparent; border: none;"
+                f"color: {text_primary}; font-size: 22px; font-weight: bold; background: transparent; border: none;"
             )
 
         if hasattr(self.window, "screen_stack") and self.window.screen_stack is not None:
@@ -1133,7 +1133,7 @@ class MainShell:
         # Pie de página de una sola línea debajo de la barra de navegación
         self.window.footer_bar = QFrame()
         self.window.footer_bar.setObjectName("main_footer_bar")
-        self.window.footer_bar.setFixedHeight(30)
+        self.window.footer_bar.setFixedHeight(38)
         footer_layout = QHBoxLayout(self.window.footer_bar)
         footer_layout.setContentsMargins(12, 0, 12, 0)
         footer_layout.setSpacing(12)

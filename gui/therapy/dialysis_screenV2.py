@@ -329,7 +329,7 @@ class DialysisScreen(QWidget):
         bfr_value_row = QHBoxLayout()
         bfr_value_row.setSpacing(6)
         self.bfr_value = ClickableValueLabel("0")
-        self.bfr_value.setObjectName("val_large")
+        self.bfr_value.setObjectName("bfr_value_large")
         self.bfr_value.setCursor(Qt.PointingHandCursor)
         self.bfr_value.clicked.connect(self._open_blood_flow_numpad)
         bfr_unit = QLabel("mL/min")
@@ -671,7 +671,7 @@ class DialysisScreen(QWidget):
 
         mono = ThemeManager.DEFAULT_MONOSPACE_FONTS
         self.bfr_value.setStyleSheet(
-            f"color: {tokens['val_blood']}; font-family: {mono}; font-size: 72px; font-weight: bold; border: none;"
+            f"QLabel#bfr_value_large {{ color: {tokens['val_blood']}; font-family: {mono}; font-size: 76px; font-weight: bold; border: none; }}"
         )
         self.temp_value.setStyleSheet(
             f"color: {tokens['val_temp']}; font-family: {mono}; font-size: {large_size}; font-weight: bold; border: none;"
