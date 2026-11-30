@@ -25,8 +25,10 @@ class TreatmentModeDialog(QDialog):
 
     request_setpoint_change = Signal(str, float)
 
-    def __init__(self, parent=None, current_mode: int = 0):
+    def __init__(self, parent=None, current_mode: int = 0, confirm_stop_cleaning=None):
         super().__init__(parent)
+        self._confirm_stop_cleaning = confirm_stop_cleaning
+        self.selected_mode = None
         self.setWindowTitle("Selección de modo")
         self.setWindowFlags(Qt.FramelessWindowHint | Qt.Dialog)
         self.setModal(True)
@@ -149,6 +151,13 @@ class TreatmentModeDialog(QDialog):
 
     def _on_accept(self):
         selected_id = self.button_group.checkedId()
-        if selected_id in (0, 1, 2, 3):
-            self.request_setpoint_change.emit("treatmentModeSelection", float(selected_id))
+        if selected_id not in (0, 1, 2, 3):
+            self.accept()
+            return
+        if selected_id in (0, 1, 2) and callable(self._confirm_stop_cleaning):
+            if not self._confirm_stop_cleaning():
+                self.reject()
+                return
+        self.selected_mode = selected_id
+        self.request_setpoint_change.emit("treatmentModeSelection", float(selected_id))
         self.accept()

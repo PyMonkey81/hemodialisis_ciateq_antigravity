@@ -36,7 +36,6 @@ SCREENS: List[Tuple[str, str]] = [
     ("Kt/V", "show_ktv_screen"),
     ("Baumanómetro", "show_nibp_screen"),
     ("Historial NIBP", "show_nibp_history_screen"),
-    ("Limpieza", "show_cleaning_screen"),
     ("Servicio (Opciones)", "show_options_screen"),
     ("Servicio (Parámetros)", "show_test_panel_screen"),
     ("Servicio (Bombas y válvulas)", "show_manual_mode_screen"),

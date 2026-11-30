@@ -4,6 +4,7 @@ from datetime import datetime
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QPixmap
 from PySide6.QtWidgets import (
+    QDialog,
     QFrame,
     QGridLayout,
     QHBoxLayout,
@@ -348,11 +349,35 @@ class MainShell:
                 else:
                     btn.setVisible(True)
 
+    def _confirm_stop_cleaning(self) -> bool:
+        dialog = FloatingConfirmDialog(self.window)
+        return bool(
+            dialog.show_confirm(
+                text="La limpieza está en curso. ¿Detener este modo y volver a la pantalla de diálisis?",
+                accept_text="Aceptar",
+                cancel_text="Cancelar",
+            )
+        )
+
     def _open_treatment_mode_dialog(self):
         current_mode = safe_int(self.window.current_values.get("treatmentModeSelection", 0), 0)
-        dialog = TreatmentModeDialog(parent=self.window, current_mode=current_mode)
+        priming_status = safe_int(self.window.current_values.get("primingProcessStatus", 0), 0)
+        phase = self.window.state.current_phase
+        needs_cleaning_confirm = (
+            phase == TreatmentPhase.CLEANING
+            or (current_mode == 3 and priming_status == 6)
+        )
+        dialog = TreatmentModeDialog(
+            parent=self.window,
+            current_mode=current_mode,
+            confirm_stop_cleaning=self._confirm_stop_cleaning if needs_cleaning_confirm else None,
+        )
         dialog.request_setpoint_change.connect(self.window._write_setpoint)
-        dialog.exec()
+        if dialog.exec() == QDialog.Accepted:
+            if dialog.selected_mode == 3:
+                self.show_cleaning_screen()
+            elif dialog.selected_mode in (0, 1, 2):
+                self.show_dialysis_screen()
 
     def _on_treatment_mode_label_click(self):
         """Maneja el click en el label de tipo de tratamiento del header.
@@ -362,11 +387,11 @@ class MainShell:
 
         phase = self.window.state.current_phase
 
-        # Permitir cambio solo en IDLE o PREPARING (cuando no está en cebado activo)
-        if phase == TreatmentPhase.IDLE:
+        # Permitir cambio en IDLE, CLEANING o PREPARING (cuando no está en cebado activo)
+        if phase in (TreatmentPhase.IDLE, TreatmentPhase.CLEANING):
             self._open_treatment_mode_dialog()
         elif phase == TreatmentPhase.PREPARING:
-            status = int(self.window.current_values.get("primingProcessStatus", 0))
+            status = safe_int(self.window.current_values.get("primingProcessStatus", 0), 0)
             if not self.window.hardware_mapper.is_preparing(status):
                 # Solo si se detuvo el cebado
                 self._open_treatment_mode_dialog()
@@ -386,10 +411,10 @@ class MainShell:
         phase = self.window.state.current_phase
         can_change = False
 
-        if phase == TreatmentPhase.IDLE:
+        if phase in (TreatmentPhase.IDLE, TreatmentPhase.CLEANING):
             can_change = True
         elif phase == TreatmentPhase.PREPARING:
-            status = int(self.window.current_values.get("primingProcessStatus", 0))
+            status = safe_int(self.window.current_values.get("primingProcessStatus", 0), 0)
             if not self.window.hardware_mapper.is_preparing(status):
                 can_change = True
 
@@ -417,7 +442,6 @@ class MainShell:
         mapping = {
             self.window._main_screen: "Inicio",
             self.window.dialysis_screen: dialysis_nav_text,
-            self.window.cleaning_screen: "Limpieza",
             self.window.options_screen: "Servicio",
             self.window.alarms_screen: "Alarmas",
             self.window.history_screen: "Historial",
@@ -454,7 +478,7 @@ class MainShell:
             if text == active_button_text:
                 btn.setStyleSheet(self.window.BTN_ACTIVE_STYLE)
             elif text in ["Inicio", "Diálisis", "Resumen\nTerapia",
-                          "Limpieza", "Servicio", "Alarmas", "Historial"]:
+                          "Servicio", "Alarmas", "Historial"]:
                 # Solo restauramos estilo si el botón está habilitado
                 if btn.isEnabled():
                     btn.setStyleSheet(self.window.BTN_ENABLED_DEFAULT_STYLE)
@@ -497,9 +521,6 @@ class MainShell:
             elif text in ("Diálisis", "Resumen\nTerapia"):
                 enabled = phase not in (TreatmentPhase.CLEANING,)
 
-            elif text == "Limpieza":
-                enabled = (treatment_mode == 3)
-
             elif text == "Inicio":
                 enabled = phase in (TreatmentPhase.IDLE, TreatmentPhase.PREPARING)
 
@@ -516,7 +537,7 @@ class MainShell:
 
             # ==================== RESTRICCIONES POR ESTADO ====================
             if phase == TreatmentPhase.CLEANING:
-                enabled = text in ["Limpieza", "Alarmas", "Historial", "Servicio"]
+                enabled = text in ["Alarmas", "Historial", "Servicio"]
 
             elif phase == TreatmentPhase.RUNNING:
                 enabled = text in ["Diálisis", "Resumen\nTerapia", "Alarmas", "Historial", "Finalizar\nTerapia"]
@@ -534,7 +555,7 @@ class MainShell:
                     # enabled = temp_ok and cond_ok
                     enabled = self.window._can_start_treatment()
                 # Deshabilitamos explícitamente estos
-                if text in ["Inicio", "Limpieza"]:
+                if text == "Inicio":
                     enabled = False
 
             elif phase == TreatmentPhase.PREPARING:
@@ -549,8 +570,6 @@ class MainShell:
             elif phase == TreatmentPhase.IDLE:
                 enabled = text in ["Diálisis", "Resumen\nTerapia", "Inicio",
                                  "Servicio", "Alarmas", "Historial"]
-                if text == "Limpieza":
-                    enabled = (treatment_mode == 3)
 
             # ==================== REGLAS GEMMA ESPECÍFICAS ====================
             gemma_state = getattr(self.window.state, "current_gemma_state", None)
@@ -1111,7 +1130,6 @@ class MainShell:
             ("Resumen\nTerapia", "#06298a", self.window.show_dialysis_screen),
             ("Iniciar\nTratamiento", "#39ec21", self.window.start_treatment),
             ("Finalizar\nTerapia", "#DD2911", self.window._confirm_end_therapy),
-            ("Limpieza", "#06298a", self.window.show_cleaning_screen),
             ("Alarmas", "#06298a", self.window.show_alarms_screen),
             ("Historial", "#06298a", self.window.show_history_screen),
         ]
@@ -1181,7 +1199,9 @@ class MainShell:
             self.window.cleaning_screen.reset_cleaning_mode_selection(reset_display=True)
         self.window.left_content.show()
         self.window.right_content.show()
-        self.window._highlight_active_nav_button("Limpieza")
+        for btn in self.window.navigation_buttons.values():
+            if btn.isEnabled():
+                btn.setStyleSheet(self.window.BTN_ENABLED_DEFAULT_STYLE)
 
     def show_options_screen(self):
         state = getattr(self.window, "state", None)
