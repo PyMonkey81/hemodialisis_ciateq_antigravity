@@ -285,7 +285,7 @@ class SerialCommunication(QObject):
         self.reader_thread = threading.Thread(target=self._communication_loop, daemon=True)
         self.reader_thread.start()
         logger.info("[CONTROLADOR PPAL] Hilo de comunicación iniciado exitosamente.")
-        print(    "[CONTROLADOR PPAL] Hilo de comunicación iniciado exitosamenin")
+        
 
     def _communication_loop(self):
         """Main communication loop: handles reads and queued write commands."""

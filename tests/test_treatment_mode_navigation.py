@@ -78,7 +78,6 @@ def _make_shell():
         "Resumen\nTerapia": QPushButton("Resumen\nTerapia"),
         "Iniciar\nTratamiento": QPushButton("Iniciar\nTratamiento"),
         "Finalizar\nTerapia": QPushButton("Finalizar\nTerapia"),
-        "Alarmas": QPushButton("Alarmas"),
         "Historial": QPushButton("Historial"),
     }
 
@@ -215,10 +214,56 @@ def test_cleaning_nav_bar_and_screen_mapping(qapp):
     assert "Limpieza" not in window.navigation_buttons
 
     shell._refresh_navigation_bar()
-    assert window.navigation_buttons["Alarmas"].isEnabled() is True
     assert window.navigation_buttons["Historial"].isEnabled() is True
     assert window.navigation_buttons["Resumen\nTerapia"].isEnabled() is False
 
     with patch.object(window, "_highlight_active_nav_button") as mock_hl:
         shell.show_cleaning_screen()
         mock_hl.assert_not_called()
+
+
+def test_status_label_visible_on_home_and_alarms_return_navigation(qapp):
+    window, shell = _make_shell()
+    window.status_label = QPushButton("RECONECTANDO")
+    window.current_process_status = QPushButton("PROCESO: --")
+    window.status_label.show()
+    window.current_process_status.show()
+    window.screen_stack.currentWidget.return_value = window._main_screen
+
+    shell._apply_home_chrome()
+    assert window.status_label.isHidden() is False
+    assert window.current_process_status.isHidden() is True
+
+    # Origin saved before switching to alarms_screen
+    window.screen_stack.currentWidget.return_value = window.history_screen
+    shell.show_alarms_screen()
+    window.screen_stack.setCurrentWidget.assert_called_with(window.alarms_screen)
+
+    # Tapping again while already on alarms_screen preserves original origin
+    window.screen_stack.currentWidget.return_value = window.alarms_screen
+    shell.show_alarms_screen()
+    shell.return_from_alarms_screen()
+    window.screen_stack.setCurrentWidget.assert_called_with(window.history_screen)
+
+    # Fallback to dialysis_screen when no origin or origin is alarms_screen
+    shell._alarms_origin_screen = None
+    with patch.object(shell, "show_dialysis_screen") as mock_dialysis:
+        shell.return_from_alarms_screen()
+        mock_dialysis.assert_called_once()
+
+
+def test_alarms_screen_has_regresar_button_left_of_reset(qapp):
+    from gui.therapy.alarms_screen import AlarmsScreen
+
+    class DummyParent(QWidget):
+        def __init__(self):
+            super().__init__()
+            self.return_from_alarms_screen = MagicMock()
+
+    parent = DummyParent()
+    screen = AlarmsScreen(parent=parent)
+    assert hasattr(screen, "btn_back")
+    assert screen.btn_back.text() == "Regresar"
+    assert screen.btn_back.height() == screen.btn_reset_pumps.height()
+    screen.btn_back.click()
+    parent.return_from_alarms_screen.assert_called_once()

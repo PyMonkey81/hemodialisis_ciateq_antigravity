@@ -332,7 +332,6 @@ class MainShell:
             and self.window.screen_stack.currentWidget() is self.window._main_screen
         )
         for attr in (
-            "status_label",
             "current_process_status",
             "treatment_mode_selected",
             "remaining_time_display",
@@ -443,7 +442,6 @@ class MainShell:
             self.window._main_screen: "Inicio",
             self.window.dialysis_screen: dialysis_nav_text,
             self.window.options_screen: "Servicio",
-            self.window.alarms_screen: "Alarmas",
             self.window.history_screen: "Historial",
             self.window.KTVScreen: dialysis_nav_text,                    # ← Importante
             self.window.patient_config_screen: dialysis_nav_text,
@@ -478,7 +476,7 @@ class MainShell:
             if text == active_button_text:
                 btn.setStyleSheet(self.window.BTN_ACTIVE_STYLE)
             elif text in ["Inicio", "Diálisis", "Resumen\nTerapia",
-                          "Servicio", "Alarmas", "Historial"]:
+                          "Servicio", "Historial"]:
                 # Solo restauramos estilo si el botón está habilitado
                 if btn.isEnabled():
                     btn.setStyleSheet(self.window.BTN_ENABLED_DEFAULT_STYLE)
@@ -512,9 +510,6 @@ class MainShell:
             if text == "Servicio":
                 enabled = True  # Siempre accesible (configuración, mantenimiento, etc.)
 
-            elif text == "Alarmas":
-                enabled = True
-
             elif text == "Historial":
                 enabled = True
 
@@ -537,20 +532,20 @@ class MainShell:
 
             # ==================== RESTRICCIONES POR ESTADO ====================
             if phase == TreatmentPhase.CLEANING:
-                enabled = text in ["Alarmas", "Historial", "Servicio"]
+                enabled = text in ["Historial", "Servicio"]
 
             elif phase == TreatmentPhase.RUNNING:
-                enabled = text in ["Diálisis", "Resumen\nTerapia", "Alarmas", "Historial", "Finalizar\nTerapia"]
+                enabled = text in ["Diálisis", "Resumen\nTerapia", "Historial", "Finalizar\nTerapia"]
 
             elif phase == TreatmentPhase.PAUSED:
                 enabled = text in ["Diálisis", "Resumen\nTerapia", "Iniciar\nTratamiento", "Servicio",
-                             "Alarmas", "Historial", "Finalizar\nTerapia"]
+                             "Historial", "Finalizar\nTerapia"]
                 if text == "Iniciar\nTratamiento":
                     enabled = self.window._can_start_treatment()
 
             elif phase == TreatmentPhase.READY:
                 enabled = text in ["Diálisis", "Resumen\nTerapia", "Iniciar\nTratamiento", "Servicio",
-                             "Alarmas", "Historial", "Finalizar\nTerapia"]
+                             "Historial", "Finalizar\nTerapia"]
                 if text == "Iniciar\nTratamiento":
                     # enabled = temp_ok and cond_ok
                     enabled = self.window._can_start_treatment()
@@ -562,32 +557,31 @@ class MainShell:
                 status = int(self.window.current_values.get("primingProcessStatus", 0))
                 if self.window.hardware_mapper.is_preparing(status):
                     # Durante cebado normal
-                    enabled = text in ["Diálisis", "Resumen\nTerapia", "Alarmas", "Historial", "Servicio", "Finalizar\nTerapia"]
+                    enabled = text in ["Diálisis", "Resumen\nTerapia", "Historial", "Servicio", "Finalizar\nTerapia"]
                 else:
                     # Cuando se detiene el priming
                     enabled = True
 
             elif phase == TreatmentPhase.IDLE:
                 enabled = text in ["Diálisis", "Resumen\nTerapia", "Inicio",
-                                 "Servicio", "Alarmas", "Historial"]
+                                 "Servicio", "Historial"]
 
             # ==================== REGLAS GEMMA ESPECÍFICAS ====================
             gemma_state = getattr(self.window.state, "current_gemma_state", None)
             if gemma_state in (GemmaState.D1, GemmaState.D2):
-                enabled = text in ["Resumen\nTerapia", "Alarmas", "Historial", "Servicio"]
+                enabled = text in ["Resumen\nTerapia", "Historial", "Servicio"]
             elif gemma_state == GemmaState.A5:
                 enabled = text in [
                     "Inicio",
                     "Resumen\nTerapia",
-                    "Alarmas",
                     "Historial",
                     "Servicio",
                     "Finalizar\nTerapia",
                 ]
             elif gemma_state == GemmaState.D3:
-                enabled = text in ["Diálisis", "Resumen\nTerapia", "Alarmas", "Historial", "Finalizar\nTerapia"]
+                enabled = text in ["Diálisis", "Resumen\nTerapia", "Historial", "Finalizar\nTerapia"]
             elif gemma_state == GemmaState.F4:
-                enabled = text in ["Inicio", "Resumen\nTerapia", "Servicio", "Alarmas", "Historial"]
+                enabled = text in ["Inicio", "Resumen\nTerapia", "Servicio", "Historial"]
 
             # Aplicar estado
             btn.setEnabled(enabled)
@@ -1026,7 +1020,8 @@ class MainShell:
         header_layout.addWidget(logo1)
         header_layout.addStretch(1)
 
-        self.window.status_label = QLabel("RECONECTANDO")
+        self.window.status_label = ClickableTreatmentLabel("RECONECTANDO")
+        self.window.status_label.set_callback(self.window.show_alarms_screen)
         self.window.status_label.setObjectName("header_status_label")
         self.window.status_label.setStyleSheet(self.window._build_header_label_style("#2bbd37"))
 
@@ -1130,7 +1125,6 @@ class MainShell:
             ("Resumen\nTerapia", "#06298a", self.window.show_dialysis_screen),
             ("Iniciar\nTratamiento", "#39ec21", self.window.start_treatment),
             ("Finalizar\nTerapia", "#DD2911", self.window._confirm_end_therapy),
-            ("Alarmas", "#06298a", self.window.show_alarms_screen),
             ("Historial", "#06298a", self.window.show_history_screen),
         ]
 
@@ -1219,10 +1213,39 @@ class MainShell:
         self.window._highlight_active_nav_button("Servicio")
 
     def show_alarms_screen(self):
+        current = self.window.screen_stack.currentWidget()
+        if current is not None and current is not self.window.alarms_screen:
+            self._alarms_origin_screen = current
+        elif not hasattr(self, "_alarms_origin_screen"):
+            self._alarms_origin_screen = None
         self.window.screen_stack.setCurrentWidget(self.window.alarms_screen)
         self.window.left_content.show()
         self.window.right_content.show()
-        self.window._highlight_active_nav_button("Alarmas")
+        for btn in self.window.navigation_buttons.values():
+            if btn.isEnabled():
+                btn.setStyleSheet(self.window.BTN_ENABLED_DEFAULT_STYLE)
+
+    def return_from_alarms_screen(self):
+        origin = getattr(self, "_alarms_origin_screen", None)
+        if origin is None or origin is self.window.alarms_screen:
+            self.show_dialysis_screen()
+            return
+        if origin is self.window._main_screen:
+            self.show_home_screen()
+            return
+        if origin is self.window.cleaning_screen:
+            self.show_cleaning_screen()
+            return
+        self.window.screen_stack.setCurrentWidget(origin)
+        self.window.left_content.show()
+        self.window.right_content.show()
+        nav_text = self.window._get_current_screen_nav_text()
+        if nav_text:
+            self.window._highlight_active_nav_button(nav_text)
+        else:
+            for btn in self.window.navigation_buttons.values():
+                if btn.isEnabled():
+                    btn.setStyleSheet(self.window.BTN_ENABLED_DEFAULT_STYLE)
 
     def show_manual_mode_screen(self):
         self.window.screen_stack.setCurrentWidget(self.window.manual_mode_screen)
@@ -1334,7 +1357,9 @@ class MainShell:
         self.window.alarm_config_limits_screen.refresh_ui()
         self.window.left_content.show()
         self.window.right_content.show()
-        self.window._highlight_active_nav_button("Alarmas")
+        for btn in self.window.navigation_buttons.values():
+            if btn.isEnabled():
+                btn.setStyleSheet(self.window.BTN_ENABLED_DEFAULT_STYLE)
 
     def show_alarm_service_screen_config(self):
         self.window.screen_stack.setCurrentWidget(self.window.alarm_service_screen_config)

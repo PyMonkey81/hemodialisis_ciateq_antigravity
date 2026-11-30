@@ -640,6 +640,9 @@ class HemodialysisHMI(QMainWindow):
     def show_alarms_screen(self):
         return self._get_main_shell().show_alarms_screen()
 
+    def return_from_alarms_screen(self):
+        return self._get_main_shell().return_from_alarms_screen()
+
     def show_manual_mode_screen(self):
         return self._get_main_shell().show_manual_mode_screen()
 

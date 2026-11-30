@@ -46,7 +46,6 @@ SCREENS: List[Tuple[str, str]] = [
     ("Servicio (Desinfección)", "show_cleanning_config_screen"),
     ("Modo manual", "show_manual_mode_screen"),
     ("Calibración", "show_calibration_screen"),
-    ("Alarmas", "show_alarms_screen"),
     ("Configuración de alarmas", "show_alarm_config_limits_screen"),
     ("Alarmas de servicio técnico", "show_alarm_service_screen_config"),
     ("Historial", "show_history_screen"),

@@ -262,8 +262,28 @@ class AlarmsScreen(QWidget):
         if self.parent_window and hasattr(self.parent_window, 'show_alarm_config_limits_screen'):
             self.btn_config_limits.clicked.connect(self.parent_window.show_alarm_config_limits_screen)
 
-        # Contenedor horizontal para alinear los 3 botones en una sola línea
+        # Botón Regresar (a la izquierda de RESET, en el hueco del stretch)
+        self.btn_back = QPushButton("Regresar")
+        self.btn_back.setFixedSize(220, 60)
+        self.btn_back.setStyleSheet("""
+            QPushButton {
+                background: #64748B;
+                color: #ffffff;
+                font-size: 22px;
+                font-weight: bold;
+                border-radius: 8px;
+            }
+            QPushButton:hover { background: #475569; }
+            QPushButton:pressed { background: #334155; }
+        """)
+        if self.parent_window and hasattr(self.parent_window, 'return_from_alarms_screen'):
+            self.btn_back.clicked.connect(self.parent_window.return_from_alarms_screen)
+        elif self.parent_window and hasattr(self.parent_window, 'show_dialysis_screen'):
+            self.btn_back.clicked.connect(self.parent_window.show_dialysis_screen)
+
+        # Contenedor horizontal para alinear los botones en una sola línea
         action_buttons_h_layout = QHBoxLayout()
+        action_buttons_h_layout.addWidget(self.btn_back)
         action_buttons_h_layout.addStretch()  # Empuja todo hacia la derecha
         action_buttons_h_layout.addWidget(self.btn_reset_pumps)
         action_buttons_h_layout.addWidget(self.btn_ack_all)
@@ -715,6 +735,20 @@ class AlarmsScreen(QWidget):
                 QPushButton:pressed { background: #B0B8C4; }
                 QPushButton:disabled { background: #E5E7EB; color: #B0B8C2; border: 1px solid #D1D5DB; }
             """
+            if hasattr(self, "btn_back"):
+                self.btn_back.setStyleSheet(btn_mono)
+            if hasattr(self, "btn_back"):
+                self.btn_back.setStyleSheet("""
+                    QPushButton {
+                        font-size: 22px;
+                        font-weight: bold;
+                        background: #64748b;
+                        color: white;
+                        border-radius: 10px;
+                        padding: 8px;
+                    }
+                    QPushButton:hover { background: #475569; }
+                """)
             if hasattr(self, "btn_ack_all"):
                 self.btn_ack_all.setStyleSheet(btn_mono)
             if hasattr(self, "btn_reset_pumps"):
@@ -759,6 +793,20 @@ class AlarmsScreen(QWidget):
                 QPushButton:hover {{ background: {tokens.get('primary_hover', '#60a5fa')}; }}
                 QPushButton:disabled {{ background: {tokens.get('btn_disabled_bg', '#334155')}; color: {tokens.get('btn_disabled_text', '#64748b')}; }}
             """
+            if hasattr(self, "btn_back"):
+                self.btn_back.setStyleSheet(btn_dark)
+            if hasattr(self, "btn_back"):
+                self.btn_back.setStyleSheet("""
+                    QPushButton {
+                        font-size: 22px;
+                        font-weight: bold;
+                        background: #64748b;
+                        color: white;
+                        border-radius: 10px;
+                        padding: 8px;
+                    }
+                    QPushButton:hover { background: #475569; }
+                """)
             if hasattr(self, "btn_ack_all"):
                 self.btn_ack_all.setStyleSheet(btn_dark)
             if hasattr(self, "btn_reset_pumps"):
@@ -790,6 +838,18 @@ class AlarmsScreen(QWidget):
                     border: 1px solid #DDDDDD;
                     border-radius: 10px;
                     padding: 15px;
+                """)
+            if hasattr(self, "btn_back"):
+                self.btn_back.setStyleSheet("""
+                    QPushButton {
+                        font-size: 22px;
+                        font-weight: bold;
+                        background: #64748b;
+                        color: white;
+                        border-radius: 10px;
+                        padding: 8px;
+                    }
+                    QPushButton:hover { background: #475569; }
                 """)
             if hasattr(self, "btn_ack_all"):
                 self.btn_ack_all.setStyleSheet("""
