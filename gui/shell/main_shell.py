@@ -1222,6 +1222,8 @@ class MainShell:
         self.window.nibp.spo2_updated.connect(self.window.nibp_screen.update_spo2)
         self.window.nibp.measurement_ready.connect(self.window.dialysis_screen.update_nibp_measurement)
         self.window.nibp.spo2_updated.connect(self.window.dialysis_screen.update_spo2)
+        self.window.nibp.error_message.connect(self.window.dialysis_screen.update_nibp_error)
+        self.window.nibp.error_cleared.connect(self.window.dialysis_screen.clear_nibp_error)
 
         # Conexiones para el historial de presión arterial
         self.window.nibp_screen.measure_now_requested.connect(self.window._on_nibp_measure_requested_for_history)

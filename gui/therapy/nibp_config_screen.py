@@ -131,42 +131,7 @@ class NibpConfigScreen(QWidget):
         self._value_labels = []
         self._hint_labels = []
 
-        # ─── CARD 1: LECTURA ACTUAL ───────────────────────────────────────
-        reading_card, reading_layout = self._make_card("Lectura actual", _CARD_ROW0_MIN_HEIGHT, fixed_width=False)
-
-        values_row = QHBoxLayout()
-        values_row.setSpacing(20)
-        self.lbl_sys = self._make_value_label("SYS", "—")
-        self.lbl_dia = self._make_value_label("DIA", "—")
-        self.lbl_map = self._make_value_label("MAP", "—")
-        self.lbl_hr = self._make_value_label("FC", "—")
-        for lbl in (self.lbl_sys, self.lbl_dia, self.lbl_map, self.lbl_hr):
-            values_row.addWidget(lbl)
-        values_row.addStretch()
-        reading_layout.addLayout(values_row)
-
-        inf_row = QHBoxLayout()
-        inf_row.setSpacing(20)
-
-        self.lbl_cuff = QLabel("Manguito: — mmHg")
-        inf_row.addWidget(self.lbl_cuff)
-
-        self.lbl_status = QLabel("Desconectado")
-        inf_row.addWidget(self.lbl_status)
-        reading_layout.addLayout(inf_row)
-
-        self.lbl_nibp_error = QLabel("")
-        self.lbl_nibp_error.setWordWrap(True)
-        reading_layout.addWidget(self.lbl_nibp_error)
-
-        hint_label = QLabel("Colocar el manguito en el brazo contrario a la fístula.")
-        self._hint_labels.append(hint_label)
-        reading_layout.addWidget(hint_label)
-        reading_layout.addStretch()
-
-        grid.addWidget(reading_card, 0, 0, 1, 2)
-
-        # ─── CARD 2: MÉTODO ───────────────────────────────────────────────
+        # ─── CARD 1: MÉTODO ───────────────────────────────────────────────
         method_card, method_layout = self._make_card("Método", _CARD_ROW0_MIN_HEIGHT)
 
         self.cmb_method = QComboBox()
@@ -175,10 +140,10 @@ class NibpConfigScreen(QWidget):
         method_layout.addWidget(self.cmb_method)
         method_layout.addStretch()
 
-        grid.addWidget(method_card, 0, 2, 1, 1)
+        grid.addWidget(method_card, 0, 0, 1, 1)
 
-        # ─── CARD 4: PRESIÓN DE ARRANQUE ──────────────────────────────────
-        pressure_card, pressure_layout = self._make_card("Presión de arranque", _CARD_ROW1_MIN_HEIGHT)
+        # ─── CARD 2: PRESIÓN DE ARRANQUE ──────────────────────────────────
+        pressure_card, pressure_layout = self._make_card("Presión de arranque", _CARD_ROW0_MIN_HEIGHT)
 
         self.cmb_start_pressure = QComboBox()
         for pressure in START_PRESSURE_OPTIONS_MMHG:
@@ -186,11 +151,11 @@ class NibpConfigScreen(QWidget):
         pressure_layout.addWidget(self.cmb_start_pressure)
         pressure_layout.addStretch()
 
-        grid.addWidget(pressure_card, 1, 0, 1, 1)
+        grid.addWidget(pressure_card, 0, 1, 1, 1)
 
-        # ─── CARD 5: AUTOMÁTICA (solo persistir)
+        # ─── CARD 3: AUTOMÁTICA (solo persistir)
         # ESTA CONFIGURACION APLICA PARA MEDICION DE PRESIÓN ARTERIAL AUTOMÁTICA DURANTE LA TERAPIA Y MEDICION SPo2 AUTOMÁTICA
-        auto_card, auto_layout = self._make_card("Configuración", _CARD_ROW1_MIN_HEIGHT)
+        auto_card, auto_layout = self._make_card("Configuración", _CARD_ROW0_MIN_HEIGHT)
 
         self.chk_auto = QCheckBox("Medición automática durante la terapia")
         auto_layout.addWidget(self.chk_auto)
@@ -212,9 +177,9 @@ class NibpConfigScreen(QWidget):
         auto_layout.addWidget(auto_hint)
         auto_layout.addStretch()
 
-        grid.addWidget(auto_card, 1, 1, 1, 1)
+        grid.addWidget(auto_card, 0, 2, 1, 1)
 
-        # ─── CARD 6: SPo2 (solo checkbox + lectura, sin botones) ──────────
+        # ─── CARD 4: SPo2 (solo checkbox + lectura, sin botones) ──────────
         spo2_card, spo2_layout = self._make_card("SpO2", _CARD_ROW1_MIN_HEIGHT)
 
         self.chk_spo2 = QCheckBox("SpO2")
@@ -230,18 +195,14 @@ class NibpConfigScreen(QWidget):
         spo2_layout.addWidget(self.lbl_spo2_status)
         spo2_layout.addStretch()
 
-        grid.addWidget(spo2_card, 1, 2, 1, 1)
+        grid.addWidget(spo2_card, 1, 0, 1, 1)
 
-        # ─── CARD 7: ACCIONES (grid único sin huecos) ─────────────────────
-        actions_card, actions_layout = self._make_card("Acciones", _CARD_ROW0_MIN_HEIGHT, fixed_width=False)
+        # ─── CARD 5: ACCIONES (Aplicar y Reset módulo) ────────────────────
+        actions_card, actions_layout = self._make_card("Acciones", _CARD_ROW1_MIN_HEIGHT, fixed_width=False)
 
-        # Grid: Fila 0 (Medir ahora, Aplicar, Reset), Fila 1 (Historial)
         buttons_grid = QGridLayout()
         buttons_grid.setSpacing(10)
         buttons_grid.setContentsMargins(0, 0, 0, 0)
-
-        self.btn_measure_now = QPushButton("Medir\n ahora")
-        self.btn_measure_now.clicked.connect(self.measure_now_requested.emit)
 
         self.btn_apply = QPushButton("Aplicar")
         self.btn_apply.clicked.connect(self._on_apply_clicked)
@@ -249,22 +210,13 @@ class NibpConfigScreen(QWidget):
         self.btn_reset = QPushButton("Reset\n módulo")
         self.btn_reset.clicked.connect(self._on_reset_clicked)
 
-        self.btn_history = QPushButton("Historial")
-        self.btn_history.clicked.connect(self.history_requested.emit)
-
-        self.btn_limits = QPushButton("Límites")
-        self.btn_limits.clicked.connect(self.limits_requested.emit)
-
-        # Fila 0: botones en columnas 0, 1, 2, 3, 4
-        buttons_grid.addWidget(self.btn_measure_now, 0, 0)
-        buttons_grid.addWidget(self.btn_apply, 0, 1)
-        buttons_grid.addWidget(self.btn_reset, 0, 2)
-        buttons_grid.addWidget(self.btn_history, 0, 3)
-        buttons_grid.addWidget(self.btn_limits, 0, 4)
+        buttons_grid.addWidget(self.btn_apply, 0, 0)
+        buttons_grid.addWidget(self.btn_reset, 0, 1)
 
         actions_layout.addLayout(buttons_grid)
+        actions_layout.addStretch()
 
-        grid.addWidget(actions_card, 2, 0, 1, 2)
+        grid.addWidget(actions_card, 1, 1, 1, 2)
 
         grid.setRowStretch(0, 0)
         grid.setRowStretch(1, 0)
@@ -359,7 +311,7 @@ class NibpConfigScreen(QWidget):
             QPushButton:pressed {{ background-color: {accent}; }}
             QPushButton:disabled {{ background-color: {border}; color: {text_muted}; }}
         """
-        for btn in (self.btn_measure_now, self.btn_apply, self.btn_reset, self.btn_history, self.btn_limits):
+        for btn in (self.btn_apply, self.btn_reset):
             btn.setStyleSheet(btn_style)
 
         for title_lbl in self._card_titles:
@@ -371,10 +323,6 @@ class NibpConfigScreen(QWidget):
             val_lbl.setStyleSheet(f"font-size: 26px; font-weight: bold; color: {text_primary};")
         for h_lbl in self._hint_labels:
             h_lbl.setStyleSheet(f"font-size: 16px; color: {text_muted};")
-
-        self.lbl_cuff.setStyleSheet(f"font-size: 22px; color: {text_primary};")
-        self.lbl_status.setStyleSheet(f"font-size: 20px; color: {text_secondary};")
-        self.lbl_nibp_error.setStyleSheet(f"font-size: 16px; color: {t.get('danger', '#b91c1c')};")
         self.lbl_interval.setStyleSheet(f"font-size: 22px; color: {text_primary};")
 
     def _make_card(self, title_text: str, min_height: int, fixed_width: bool = True):
@@ -467,15 +415,10 @@ class NibpConfigScreen(QWidget):
             # Usuario confirmó reset
             logger.info("[NIBP] Reset del módulo solicitado por usuario")
             
-            # Poner las mediciones en "—"
-            self.lbl_sys.setText("SYS: —")
-            self.lbl_dia.setText("DIA: —")
-            self.lbl_map.setText("MAP: —")
-            self.lbl_hr.setText("FC: —")
-            
-            # Dejar el error visible (no limpiar aquí)
-            # Deshabilitar "Medir ahora" durante el reset
-            self.btn_measure_now.setEnabled(False)
+            # Deshabilitar "Medir ahora" en diálisis durante el reset
+            dialysis_screen = getattr(self.parent_window, "dialysis_screen", None)
+            if dialysis_screen is not None and hasattr(dialysis_screen, "set_nibp_measure_enabled"):
+                dialysis_screen.set_nibp_measure_enabled(False)
             
             # Emitir señal de reset
             self.reset_requested.emit()
@@ -500,58 +443,30 @@ class NibpConfigScreen(QWidget):
                 dialysis_screen.on_spo2_checkbox_changed()
 
     def _on_close_clicked(self):
-        if self.parent_window and hasattr(self.parent_window, "show_dialysis_screen"):
-            self.parent_window.show_dialysis_screen()
+        if self.parent_window and hasattr(self.parent_window, "show_options_screen"):
+            self.parent_window.show_options_screen()
 
     # ------------------------------------------------------------------
     # Slots públicos (conectados por el composition root a NibpParCommunication)
     # ------------------------------------------------------------------
     def update_connection(self, connected: bool, port: str):
-        self.lbl_status.setText(f"Conectado ({port})" if connected else "Desconectado")
-        if connected:
-            self.lbl_nibp_error.setText("")
-
-    def _mark_connected_if_needed(self):
-        # El módulo no siempre reporta connected_changed antes de la primera trama; si
-        # ya llegan datos, el puerto está evidentemente abierto.
-        if self.lbl_status.text() == "Desconectado":
-            self.lbl_status.setText("Conectado")
+        pass
 
     def update_error(self, error_code: str, error_text: str):
-        # NO pisar "Conectado": el error de medición va en una línea aparte.
-        self.lbl_nibp_error.setText(f"Error {error_code}: {error_text}")
-        # Deshabilitar "Medir ahora" SOLO si es M15 con "fallo repetido"
-        # (contador llegó a 3 y se detuvo el reintento automático)
-        if error_code == "M15" and "fallo repetido" in error_text:
-            self.btn_measure_now.setEnabled(False)
-        else:
-            # M10, M07, etc.: el botón queda habilitado (operador puede lanzar otra toma)
-            self.btn_measure_now.setEnabled(True)
+        dialysis_screen = getattr(self.parent_window, "dialysis_screen", None)
+        if dialysis_screen is not None and hasattr(dialysis_screen, "update_nibp_error"):
+            dialysis_screen.update_nibp_error(error_code, error_text)
 
     def clear_error(self):
-        self.lbl_nibp_error.setText("")
-        # Habilitar "Medir ahora" cuando se limpia el error
-        self.btn_measure_now.setEnabled(True)
+        dialysis_screen = getattr(self.parent_window, "dialysis_screen", None)
+        if dialysis_screen is not None and hasattr(dialysis_screen, "clear_nibp_error"):
+            dialysis_screen.clear_nibp_error()
 
     def update_measurement(self, sys_mmhg: int, dia_mmhg: int, map_mmhg: int, hr_bpm: int):
-        # Mostrar SYS/DIA/MAP/FC solo si los CUATRO son >= 0. Si alguno < 0, mostrar "—" en los cuatro.
-        all_valid = all(v >= 0 for v in [sys_mmhg, dia_mmhg, map_mmhg, hr_bpm])
-        
-        if all_valid:
-            self._mark_connected_if_needed()
-            self.lbl_sys.setText(f"SYS: {sys_mmhg}")
-            self.lbl_dia.setText(f"DIA: {dia_mmhg}")
-            self.lbl_map.setText(f"MAP: {map_mmhg}")
-            self.lbl_hr.setText(f"FC: {hr_bpm}")
-        else:
-            self.lbl_sys.setText("SYS: —")
-            self.lbl_dia.setText("DIA: —")
-            self.lbl_map.setText("MAP: —")
-            self.lbl_hr.setText("FC: —")
+        pass
 
     def update_cuff(self, mmhg: int, caution: int, status: int):
-        self._mark_connected_if_needed()
-        self.lbl_cuff.setText(f"Manguito: {mmhg} mmHg")
+        pass
 
     def update_spo2(self, data):
         if not data:
@@ -559,7 +474,6 @@ class NibpConfigScreen(QWidget):
             self.lbl_spo2_status.setText(f"Estado SpO2: {'-----'.ljust(_SPO2_STATUS_WIDTH)}")
             return
 
-        self._mark_connected_if_needed()
         value = data.get("spo2")
         self.lbl_spo2_value.setText(f"SpO2: {value} %" if value is not None else "SpO2: ----")
 

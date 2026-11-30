@@ -97,6 +97,7 @@ class OptionsScreen(QWidget):
             ("Alarmas\nServicio Técnico", getattr(self.parent_window, "show_alarm_service_screen_config", lambda: None)),
             ("Modos de\nDesinfección", getattr(self.parent_window, "show_cleanning_config_screen", lambda: None)),
             ("Temas y Apariencia\nVisual", getattr(self.parent_window, "show_theme_config_screen", lambda: None)),
+            ("Configuración de\ndispositivos", getattr(self.parent_window, "show_nibp_screen", lambda: None)),
         ]
 
         cols = 5
@@ -113,7 +114,8 @@ class OptionsScreen(QWidget):
 
         for c in range(cols):
             buttons_layout.setColumnStretch(c, 1)
-        for r in range(2):
+        rows = (len(options) + cols - 1) // cols
+        for r in range(rows):
             buttons_layout.setRowStretch(r, 1)
 
         main_layout.addWidget(self.buttons_frame, stretch=1)

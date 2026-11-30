@@ -127,40 +127,7 @@ class TherapyConfigScreen(QWidget):
         main_layout.setSpacing(16)
         main_layout.setContentsMargins(18, 18, 18, 18)
 
-        # ===================== CARD 1: Bomba de Sangre =====================
-        blood_card = QFrame()
-        blood_card.setObjectName("card")
-        blood_layout = QVBoxLayout(blood_card)
-        blood_layout.setContentsMargins(20, 20, 20, 20)
-        blood_layout.setSpacing(18)
-
-        title = QLabel("BOMBA DE SANGRE")
-        title.setObjectName("card_title")
-        blood_layout.addWidget(title)
-
-        # Crear botones
-        self.btn_start_blood_pump = PushbuttonEvent("START", self)
-        self.btn_stop_blood_pump = PushbuttonEvent("STOP", self)
-
-        btn_layout = QHBoxLayout()
-        btn_layout.setSpacing(15)
-
-        self.btn_start_blood_pump.setFixedSize(btn_w, btn_h)
-        self.btn_start_blood_pump.setStyleSheet(self.style_enabled)
-        self.btn_start_blood_pump.pressed.connect(self._start_blood_pump)
-
-        self.btn_stop_blood_pump.setFixedSize(btn_w, btn_h)
-        self.btn_stop_blood_pump.setStyleSheet(self.style_stop_enabled)
-        self.btn_stop_blood_pump.pressed.connect(self._stop_blood_pump)
-
-        btn_layout.addWidget(self.btn_start_blood_pump)
-        btn_layout.addWidget(self.btn_stop_blood_pump)
-        blood_layout.addLayout(btn_layout)
-        blood_layout.addStretch(1)
-
-        main_layout.addWidget(blood_card, 0, 0)
-
-        # ===================== CARD 2: Llenado de Filtro =====================
+        # ===================== CARD 1: Llenado de Filtro =====================
         filter_card = QFrame()
         filter_card.setObjectName("card")
         filter_layout = QVBoxLayout(filter_card)
@@ -201,7 +168,7 @@ class TherapyConfigScreen(QWidget):
         nav_row.addWidget(self.btn_close)
         filter_layout.addLayout(nav_row)
 
-        main_layout.addWidget(filter_card, 1, 0)
+        main_layout.addWidget(filter_card, 0, 0, 2, 1)
 
         # ===================== CARD GRANDE: PARÁMETROS =====================
         params_card = QFrame()
@@ -385,10 +352,6 @@ class TherapyConfigScreen(QWidget):
 
         if hasattr(self, "btn_filter_fill"):
             self.btn_filter_fill.setStyleSheet(self.style_enabled)
-        if hasattr(self, "btn_start_blood_pump"):
-            self.btn_start_blood_pump.setStyleSheet(self.style_enabled)
-        if hasattr(self, "btn_stop_blood_pump"):
-            self.btn_stop_blood_pump.setStyleSheet(self.style_stop_enabled)
         if hasattr(self, "btn_history"):
             self.btn_history.setStyleSheet(self.profile_btn_style)
         if hasattr(self, "btn_close"):
@@ -419,17 +382,6 @@ class TherapyConfigScreen(QWidget):
         """)
 
 
-    def _start_blood_pump(self):
-        """Maneja el encendido seguro de la bomba de sangre"""
-        try:
-            logger.info("Comando START bomba de sangre solicitado")
-          
-            self._handle_dual_pump_toggle("bloodPumpStartButton", "bloodPumpStopButton", True)
-            self.setFocus()        
-
-        except Exception as e:
-            logger.error(f"Error en _start_blood_pump: {e}", exc_info=True)
-
     def _start_filter_fill(self):
         try:
             logger.info("Comando Start de llenado de filtro")
@@ -439,23 +391,6 @@ class TherapyConfigScreen(QWidget):
             self.setFocus()
         except Exception as e:
             logger.error(f"Error en _start_filter_fill: {e}",exc_info=True)
-
-    def _stop_blood_pump(self):
-        """Maneja el apagado seguro de la bomba de sangre"""
-        try:
-            logger.info("Comando STOP bomba de sangre solicitado")
-
-            # 1. Deshabilitar loop de control
-            # self.on_user_boolean_command("bloodControlLoopEnable", False)
-
-            # 2. Activar secuencia de parada de la bomba
-            self._handle_dual_pump_toggle("bloodPumpStartButton", "bloodPumpStopButton", False)
-
-            # 3. Detener movimiento hacia adelante
-            # self.on_user_boolean_command("bloodPumpFWDButton", False)
-            self.setFocus()
-        except Exception as e:
-            logger.error(f"Error en _stop_blood_pump: {e}", exc_info=True)
 
     def _update_filter_fill_button_state(self, enable: bool):
         """
@@ -472,74 +407,6 @@ class TherapyConfigScreen(QWidget):
             self.btn_filter_fill.setStyleSheet(self.style_disabled)
             self.btn_filter_fill.hide()  # Mantener oculto cuando no se necesita
             logger.debug("Botón Llenado de Filtro → DESHABILITADO Y OCULTO")
-
-    def _update_bloop_pump_controls_state(self):   
-        current_phase = None
-        if hasattr(self, 'parent_window') and hasattr(self.parent_window, 'state'):
-            current_phase = self.parent_window.state.current_phase
-        status_code = int(self.current_values.get("primingProcessStatus", 0))
-
-        # Restricción aplicada solo a botones de bomba de sangre.
-        # Se bloquean en RUNNING o en estado 14 de priming.
-        if current_phase == TreatmentPhase.RUNNING or status_code == 14:
-            self.btn_start_blood_pump.setEnabled(False)
-            self.btn_stop_blood_pump.setEnabled(False)
-            self.btn_start_blood_pump.setStyleSheet(self.style_disabled)
-            self.btn_stop_blood_pump.setStyleSheet(self.style_disabled)
-            logger.debug(f"Bomba de sangre bloqueada (phase={current_phase}, priming={status_code})")
-            return
-        
-        pump_start_state = self.current_values.get("bloodPumpStartButton", 0)         
-        pump_stop_state = self.current_values.get("bloodPumpStopButton", 0)
-        # fwd_state = self.current_values.get("bloodPumpFWDButton", 0)
-        
-        logger.info(f" Start: {pump_start_state}, Stop: {pump_stop_state} ") 
-        can_start = True  
-        can_stop = False  
-        # Estado: Bomba funcionando (START debería estar deshabilitado, STOP habilitado)
-        # Esto ocurre cuando el lazo de control está activo, el botón de inicio fue presionado,
-        # el botón de parada NO fue presionado y la dirección es hacia adelante.
-        if (pump_start_state == 1 and 
-            pump_stop_state == 0):
-            can_start = False
-            can_stop = True
-            logger.info("Estado de la bomba: FUNCIONANDO")
-
-        # Estado: Bomba explícitamente detenida (START habilitado, STOP deshabilitado)
-        # Esto ocurre cuando el lazo de control está inactivo, el botón de inicio no fue presionado,
-        # el botón de parada SI fue presionado y la dirección no es hacia adelante.
-        elif (pump_start_state == 0 and 
-              pump_stop_state == 1):
-            can_start = True
-            can_stop = False
-            logger.info("Estado de la bomba: DETENIDA")
-        
-        # Si no encaja en ninguno de los estados anteriores, el comportamiento por defecto ya está definido.
-        # (can_start = True, can_stop = False), lo que significa que la app asume un estado detenido/listo para arrancar.
-        else:
-            logger.info("Estado de la bomba: INDETERMINADO o listo para arrancar (por defecto)")
-            #
-            # can_start = False
-            # can_stop = False
-            # Pero normalmente es mejor que el usuario pueda intentar arrancar si no hay una señal clara de que está corriendo.
-
-        # Referencias a los botones
-        btn_startbp = self.btn_start_blood_pump
-        btn_stop_bp = self.btn_stop_blood_pump
-
-        # Actualizar el estado 'enabled' y el estilo del botón START
-        # Solo actualizamos si el estado ha cambiado para evitar repintados innecesarios
-        if btn_startbp.isEnabled() != can_start:
-            btn_startbp.setEnabled(can_start)
-            btn_startbp.setStyleSheet(self.style_enabled if can_start else self.style_disabled)
-            logger.info(f"Botón START: {'HABILITADO' if can_start else 'DESHABILITADO'}")
-
-        # Actualizar el estado 'enabled' y el estilo del botón STOP
-        if btn_stop_bp.isEnabled() != can_stop:
-            btn_stop_bp.setEnabled(can_stop)
-            # Usa el estilo apropiado para el botón STOP cuando está habilitado/deshabilitado
-            btn_stop_bp.setStyleSheet(self.style_stop_enabled if can_stop else self.style_disabled)
-            logger.info(f"Botón STOP: {'HABILITADO' if can_stop else 'DESHABILITADO'}")
 
     def _handle_single_pump_toggle(self, tag: str, enabled: bool):
         if enabled:
@@ -615,12 +482,9 @@ class TherapyConfigScreen(QWidget):
         current_ms = QDateTime.currentMSecsSinceEpoch()
 
         self.current_values.get("dialyFilterFillButton", 0.0)
-        self.current_values.get("bloodPumpStartButton", 0.0)
-        self.current_values.get("bloodPumpStopButton", 0.0)
         self._update_input_display(self.input_temperature, "dialyTempControlSetPoint")
         self._update_input_display(self.input_conductivity, "dialyCondControlSetPoint")
         self._update_input_display(self.input_dialysate_flow, self.current_values.get("balanceChamberSetTiming", 0.0)) 
-        self._update_bloop_pump_controls_state()
         self._refresh_conductivity_profile_button()
         self._refresh_uf_profile_button()
         
@@ -807,9 +671,6 @@ class TherapyConfigScreen(QWidget):
             self._update_filter_fill_button_state(True)   # Solo se habilita en estado 7
         else:
             self._update_filter_fill_button_state(False)
-
-        # ==================== BOTONES BOMBA DE SANGRE ====================
-        self._update_bloop_pump_controls_state()
 
         # ==================== OTROS BOTONES / CONTROLES ====================
         # Mantener inputs habilitados incluso durante terapia activa (RUNNING/PAUSED)

@@ -643,9 +643,9 @@ class NibpLimitsScreen(QWidget):
         return dict(self._limits)
 
     def on_close_clicked(self):
-        """Cancela cualquier adaptación pendiente sin confirmar y regresa al baumanómetro."""
+        """Cancela cualquier adaptación pendiente sin confirmar y regresa a diálisis."""
         if self._pending_adapted_limits is not None:
             self.cancel_adaptation()
         self.close_requested.emit()
-        if self.parent_window and hasattr(self.parent_window, "show_nibp_screen"):
-            self.parent_window.show_nibp_screen()
+        if self.parent_window and hasattr(self.parent_window, "show_dialysis_screen"):
+            self.parent_window.show_dialysis_screen()

@@ -477,3 +477,148 @@ def test_servicio_child_screens_close_to_options_screen(qapp):
     for scr in screens:
         scr.btn_close.click()
     assert parent.show_options_screen.call_count == len(screens)
+
+
+def test_nibp_split_between_servicio_and_dialysis_vitals(qapp):
+    from gui.service.options_screen import OptionsScreen
+    from gui.therapy.dialysis_screenV2 import DialysisScreen
+    from gui.therapy.nibp_config_screen import NibpConfigScreen
+    from gui.therapy.nibp_history_screen import NibpChartScreen, NibpHistoryScreen
+    from gui.therapy.nibp_limits_screen import NibpLimitsScreen
+
+    class DummyParent(QWidget):
+        def __init__(self):
+            super().__init__()
+            self.current_values = {}
+            self.state = MagicMock()
+            self.state.current_gemma_state = GemmaState.A1
+            self.show_options_screen = MagicMock()
+            self.show_dialysis_screen = MagicMock()
+            self.show_nibp_screen = MagicMock()
+            self.show_nibp_history_screen = MagicMock()
+            self.show_nibp_chart_screen = MagicMock()
+            self.show_nibp_limits_screen = MagicMock()
+            self._on_nibp_measure_requested = MagicMock()
+            self._on_nibp_measure_requested_for_history = MagicMock()
+            self.start_treatment = MagicMock()
+            self.pause_treatment = MagicMock()
+            self.start_priming = MagicMock()
+            self.stop_priming = MagicMock()
+            self.show_ktv_screen = MagicMock()
+            self._confirm_end_therapy = MagicMock()
+
+    parent = DummyParent()
+
+    opt = OptionsScreen(parent=parent)
+    dev_btns = [b for b in opt.option_buttons if "Configuración de" in b.text()]
+    assert len(dev_btns) == 1
+    dev_btns[0].click()
+    parent.show_nibp_screen.assert_called_once()
+
+    nibp_cfg = NibpConfigScreen(parent=parent)
+    assert not hasattr(nibp_cfg, "btn_measure_now")
+    assert not hasattr(nibp_cfg, "btn_history")
+    assert not hasattr(nibp_cfg, "btn_limits")
+    assert not hasattr(nibp_cfg, "lbl_sys")
+    assert hasattr(nibp_cfg, "btn_apply")
+    assert hasattr(nibp_cfg, "btn_reset")
+    nibp_cfg.btn_close.click()
+    parent.show_options_screen.assert_called_once()
+
+    dialysis = DialysisScreen(parent=parent)
+    parent.dialysis_screen = dialysis
+    assert not hasattr(dialysis, "time_card")
+    assert not hasattr(dialysis, "elapsed_time_display")
+    assert not hasattr(dialysis, "btn_nibp_screen")
+
+    dialysis.btn_nibp_measure.click()
+    parent._on_nibp_measure_requested.assert_called_once()
+    parent._on_nibp_measure_requested_for_history.assert_called_once()
+
+    dialysis.btn_nibp_history.click()
+    parent.show_nibp_history_screen.assert_called_once()
+
+    dialysis.btn_nibp_limits.click()
+    parent.show_nibp_limits_screen.assert_called_once()
+
+    dialysis.update_nibp_error("M15", "Error M15: fallo repetido")
+    assert dialysis.btn_nibp_measure.isEnabled() is False
+    nibp_cfg.clear_error()
+    assert dialysis.btn_nibp_measure.isEnabled() is True
+
+    hist = NibpHistoryScreen(parent=parent)
+    chart = NibpChartScreen(parent=parent)
+    limits = NibpLimitsScreen(parent=parent)
+    hist.on_close_clicked()
+    chart.on_close_clicked()
+    limits.on_close_clicked()
+    assert parent.show_dialysis_screen.call_count == 3
+
+
+def test_blood_pump_toggle_moved_to_dialysis_screen(qapp):
+    from gui.therapy.dialysis_screenV2 import DialysisScreen
+    from gui.therapy.therapy_config_screenV2 import TherapyConfigScreen
+
+    class DummyParent(QWidget):
+        def __init__(self):
+            super().__init__()
+            self.current_values = {"primingProcessStatus": 1}
+            self.state = MagicMock()
+            self.state.current_phase = TreatmentPhase.IDLE
+            self.state.current_gemma_state = GemmaState.A1
+            self.show_dialysis_screen = MagicMock()
+            self.show_history_screen = MagicMock()
+            self.start_treatment = MagicMock()
+            self.pause_treatment = MagicMock()
+            self.start_priming = MagicMock()
+            self.stop_priming = MagicMock()
+            self.show_ktv_screen = MagicMock()
+            self._confirm_end_therapy = MagicMock()
+
+    parent = DummyParent()
+    tc = TherapyConfigScreen(parent=parent)
+    assert not hasattr(tc, "btn_start_blood_pump")
+    assert not hasattr(tc, "btn_stop_blood_pump")
+    assert not hasattr(tc, "_update_bloop_pump_controls_state")
+    assert hasattr(tc, "btn_history")
+    assert hasattr(tc, "btn_close")
+    assert hasattr(tc, "btn_filter_fill")
+
+    dialysis = DialysisScreen(parent=parent, values_dict=parent.current_values)
+    assert dialysis.lbl_blood_pump_title.text() == "Bomba de sangre"
+    btn = dialysis.btn_blood_pump_toggle
+
+    cmds = []
+    dialysis.request_boolean_change.connect(lambda tag, val: cmds.append((tag, val)))
+
+    # Detenida -> "Encender"
+    dialysis.update_values({"primingProcessStatus": 1, "bloodPumpStartButton": 0, "bloodPumpStopButton": 1})
+    assert btn.text() == "Encender"
+    assert btn.isEnabled() is True
+    btn.click()
+    assert cmds == [("bloodPumpStartButton", True), ("bloodPumpStopButton", False)]
+
+    # En marcha -> "Detener"
+    cmds.clear()
+    dialysis.update_values({"primingProcessStatus": 1, "bloodPumpStartButton": 1, "bloodPumpStopButton": 0})
+    assert btn.text() == "Detener"
+    assert btn.isEnabled() is True
+    btn.click()
+    assert cmds == [("bloodPumpStopButton", True), ("bloodPumpStartButton", False)]
+
+    # Deshabilitada en RUNNING o primingProcessStatus == 14
+    parent.state.current_phase = TreatmentPhase.RUNNING
+    parent.state.current_gemma_state = GemmaState.F1
+    dialysis.update_values({"primingProcessStatus": 14, "bloodPumpStartButton": 1, "bloodPumpStopButton": 0})
+    assert btn.isEnabled() is False
+
+    # Habilitada en pausa (15) y colocar filtro (7)
+    parent.state.current_phase = TreatmentPhase.PAUSED
+    parent.state.current_gemma_state = GemmaState.A3
+    dialysis.update_values({"primingProcessStatus": 15, "bloodPumpStartButton": 0, "bloodPumpStopButton": 1})
+    assert btn.isEnabled() is True
+
+    parent.state.current_phase = TreatmentPhase.PREPARING
+    parent.state.current_gemma_state = GemmaState.A2
+    dialysis.update_values({"primingProcessStatus": 7, "bloodPumpStartButton": 0, "bloodPumpStopButton": 1})
+    assert btn.isEnabled() is True

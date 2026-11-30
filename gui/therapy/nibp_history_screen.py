@@ -478,10 +478,10 @@ class NibpHistoryScreen(QWidget):
             self.parent_window.show_nibp_chart_screen()
 
     def on_close_clicked(self):
-        """Vuelve a la pantalla del baumanómetro."""
+        """Vuelve a la pantalla de diálisis."""
         self.close_requested.emit()
-        if self.parent_window and hasattr(self.parent_window, "show_nibp_screen"):
-            self.parent_window.show_nibp_screen()
+        if self.parent_window and hasattr(self.parent_window, "show_dialysis_screen"):
+            self.parent_window.show_dialysis_screen()
 
 
 class NibpChartScreen(QWidget):
@@ -820,10 +820,10 @@ class NibpChartScreen(QWidget):
             self.parent_window.show_nibp_history_screen()
 
     def on_close_clicked(self):
-        """Vuelve a la pantalla del baumanómetro."""
+        """Vuelve a la pantalla de diálisis."""
         self.close_requested.emit()
-        if self.parent_window and hasattr(self.parent_window, "show_nibp_screen"):
-            self.parent_window.show_nibp_screen()
+        if self.parent_window and hasattr(self.parent_window, "show_dialysis_screen"):
+            self.parent_window.show_dialysis_screen()
 
 
 NibpGraphScreen = NibpChartScreen

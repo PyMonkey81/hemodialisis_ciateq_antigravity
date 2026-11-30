@@ -14,8 +14,8 @@ from collections import deque
 from gui.components.numpad_modal import NumpadDialog
 from gui.components.ui_components import LabeledParameterWidget, LabeledTimeInput
 from gui.theme_manager import ThemeManager
-from core.state_manager import TreatmentPhase
-from utilities.platform_runtime import safe_float
+from core.state_manager import GemmaState, TreatmentPhase
+from utilities.platform_runtime import safe_float, safe_int
 import logging
 
 logger = logging.getLogger(__name__)
@@ -359,8 +359,22 @@ class DialysisScreen(QWidget):
         bfr_controls_layout.addWidget(self.btn_bfr_minus)
         bfr_controls_layout.addWidget(self.btn_bfr_plus)
         bfr_controls_layout.addStretch()
-        blood_layout.addStretch(1)     
         blood_layout.addLayout(bfr_controls_layout)
+
+        self.lbl_blood_pump_title = QLabel("Bomba de sangre")
+        self.lbl_blood_pump_title.setAlignment(Qt.AlignCenter)
+        self.themed_sublabels.append(self.lbl_blood_pump_title)
+        blood_layout.addWidget(self.lbl_blood_pump_title)
+
+        pump_btn_row = QHBoxLayout()
+        pump_btn_row.addStretch()
+        self.btn_blood_pump_toggle = QPushButton("Encender")
+        self.btn_blood_pump_toggle.setFixedSize(220, 62)
+        self.btn_blood_pump_toggle.clicked.connect(self._on_blood_pump_toggle_clicked)
+        pump_btn_row.addWidget(self.btn_blood_pump_toggle)
+        pump_btn_row.addStretch()
+        blood_layout.addLayout(pump_btn_row)
+        blood_layout.addStretch(1)
         
 
         grid_params.addWidget(self.blood_card, 0, 0)
@@ -389,7 +403,6 @@ class DialysisScreen(QWidget):
         self.temp_value = QLabel("0.0")
         self.temp_value.setObjectName("val_large_green")
         self.temp_value.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
-        self.temp_value.setFixedWidth(140)
         temp_unit = QLabel("°C")
         self.themed_unit_labels.append(temp_unit)
         temp_value_row.addWidget(self.temp_value)
@@ -522,10 +535,11 @@ class DialysisScreen(QWidget):
         vitals_layout.addWidget(self.vitals_title)
 
         nibp_layout = QHBoxLayout()
-        lbl_nibp = QLabel("P.A. (NIBP):")
+        lbl_nibp = QLabel("P.A.:")
         self.themed_sublabels.append(lbl_nibp)
         nibp_layout.addWidget(lbl_nibp)
         self.nibp_value = QLabel("-- / --")
+        self.nibp_value.setObjectName("nibp_value_large")
         nibp_layout.addStretch()
         nibp_layout.addWidget(self.nibp_value)
         vitals_layout.addLayout(nibp_layout)
@@ -535,6 +549,7 @@ class DialysisScreen(QWidget):
         self.themed_sublabels.append(lbl_hr)
         hr_layout.addWidget(lbl_hr)
         self.hr_value = QLabel("--")
+        self.hr_value.setObjectName("hr_value_large")
         hr_layout.addStretch()
         hr_layout.addWidget(self.hr_value)
         self.hr_unit = QLabel("lpm")
@@ -546,32 +561,50 @@ class DialysisScreen(QWidget):
         self.themed_sublabels.append(lbl_spo2)
         spo2_layout.addWidget(lbl_spo2)
         self.spo2_value = QLabel("-- %")
+        self.spo2_value.setObjectName("spo2_value_large")
         spo2_layout.addStretch()
         spo2_layout.addWidget(self.spo2_value)
         vitals_layout.addLayout(spo2_layout)
 
         self.spo2_status_label = QLabel("")
         vitals_layout.addWidget(self.spo2_status_label)
+        vitals_layout.addStretch(1)
 
-        self.btn_nibp_screen = QPushButton("Baumanómetro…")
-        self.btn_nibp_screen.setFixedHeight(38)
-        self.btn_nibp_screen.clicked.connect(self.show_nibp_config_screen)
-        vitals_layout.addWidget(self.btn_nibp_screen)
+        vitals_btns_layout = QHBoxLayout()
+        vitals_btns_layout.setContentsMargins(8, 8, 8, 8)
+        vitals_btns_layout.setSpacing(18)
 
-        self.time_card = QFrame()
-        self.time_card.setObjectName("card")
-        self.time_card.setMinimumHeight(96)
-        time_layout = QVBoxLayout(self.time_card)
-        time_layout.setContentsMargins(10, 8, 10, 8)
-        time_layout.setSpacing(6)
+        self.btn_nibp_measure = QPushButton("MEDIR\nAHORA")
+        self.btn_nibp_measure.setMinimumHeight(80)
+        self.btn_nibp_measure.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        self.btn_nibp_measure.clicked.connect(self._on_nibp_measure_clicked)
+
+        self.btn_nibp_history = QPushButton("HISTORIAL")
+        self.btn_nibp_history.setMinimumHeight(80)
+        self.btn_nibp_history.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        self.btn_nibp_history.clicked.connect(
+            lambda: self.parent_window.show_nibp_history_screen()
+            if self.parent_window and hasattr(self.parent_window, "show_nibp_history_screen")
+            else None
+        )
+
+        self.btn_nibp_limits = QPushButton("LÍMITES")
+        self.btn_nibp_limits.setMinimumHeight(80)
+        self.btn_nibp_limits.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        self.btn_nibp_limits.clicked.connect(
+            lambda: self.parent_window.show_nibp_limits_screen()
+            if self.parent_window and hasattr(self.parent_window, "show_nibp_limits_screen")
+            else None
+        )
+
+        vitals_btns_layout.addWidget(self.btn_nibp_measure)
+        vitals_btns_layout.addWidget(self.btn_nibp_history)
+        vitals_btns_layout.addWidget(self.btn_nibp_limits)
+        vitals_layout.addLayout(vitals_btns_layout)
 
         self.remaining_time_display = SimpleValueDisplay("T. Restante", "00:00", "")
-        self.elapsed_time_display = SimpleValueDisplay("T. Terapia", "00:00", "")
-        self.elapsed_time_display.setFixedHeight(80)
-        time_layout.addWidget(self.elapsed_time_display)
 
-        columna_4_layout.addWidget(self.vitals_card, 2)
-        columna_4_layout.addWidget(self.time_card, 1)
+        columna_4_layout.addWidget(self.vitals_card, 1)
         grid_params.addLayout(columna_4_layout, 0, 3)
 
         layout.addLayout(grid_params, 0, 0, 1, 2)
@@ -642,7 +675,7 @@ class DialysisScreen(QWidget):
         )
         for card in (
             self.blood_card, self.dialysate_card, self.uf_card,
-            self.vitals_card, self.time_card, self.graph_container, self.buttons_container
+            self.vitals_card, self.graph_container, self.buttons_container
         ):
             card.setStyleSheet(card_style)
 
@@ -672,13 +705,13 @@ class DialysisScreen(QWidget):
 
         mono = ThemeManager.DEFAULT_MONOSPACE_FONTS
         self.bfr_value.setStyleSheet(
-            f"QLabel#bfr_value_large {{ color: {tokens['val_blood']}; font-family: {mono}; font-size: 76px; font-weight: bold; border: none; }}"
+            f"QLabel#bfr_value_large {{ color: {tokens['val_blood']}; font-family: {mono}; font-size: 110px; font-weight: bold; border: none; }}"
         )
         self.temp_value.setStyleSheet(
-            f"color: {tokens['val_temp']}; font-family: {mono}; font-size: {large_size}; font-weight: bold; border: none;"
+            f"QLabel#val_large_green {{ color: {tokens['val_temp']}; font-family: {mono}; font-size: 78px; font-weight: bold; border: none; }}"
         )
         self.uf_goal_val.setStyleSheet(
-            f"color: {tokens['val_uf']}; font-family: {mono}; font-size: {large_size}; font-weight: bold; border: none;"
+            f"QLabel#val_large_cyan {{ color: {tokens['val_uf']}; font-family: {mono}; font-size: 78px; font-weight: bold; border: none; }}"
         )
 
         val_secondary_style = (
@@ -691,33 +724,40 @@ class DialysisScreen(QWidget):
         #     f"color: {tokens['warning']}; font-weight: bold; font-family: {mono}; font-size: 24px; border: none;"
         # )
 
+        vital_large_size = "64px"
         self.nibp_value.setStyleSheet(
-            f"color: {tokens['val_vital_bp']}; font-weight: bold; font-size: {vital_size}; font-family: {mono}; border: none;"
+            f"QLabel#nibp_value_large {{ color: {tokens['val_vital_bp']}; font-weight: bold; font-size: {vital_large_size}; font-family: {mono}; border: none; }}"
         )
         self.hr_value.setStyleSheet(
-            f"color: {tokens['val_vital_hr']}; font-weight: bold; font-size: {vital_size}; font-family: {mono}; border: none;"
+            f"QLabel#hr_value_large {{ color: {tokens['val_vital_hr']}; font-weight: bold; font-size: {vital_large_size}; font-family: {mono}; border: none; }}"
         )
-        self.hr_unit.setStyleSheet(f"color: {tokens['text_muted']}; font-size: 15px; margin-left: 4px; border: none;")
+        self.hr_unit.setStyleSheet(f"color: {tokens['text_muted']}; font-size: 16px; margin-left: 4px; border: none;")
         self.spo2_value.setStyleSheet(
-            f"color: {tokens['val_vital_spo2']}; font-weight: bold; font-size: {vital_size}; font-family: {mono}; border: none;"
+            f"QLabel#spo2_value_large {{ color: {tokens['val_vital_spo2']}; font-weight: bold; font-size: {vital_large_size}; font-family: {mono}; border: none; }}"
         )
-        self.spo2_status_label.setStyleSheet(f"color: {tokens['text_muted']}; font-size: 15px; border: none;")
+        self.spo2_status_label.setStyleSheet(f"color: {tokens['text_muted']}; font-size: 16px; border: none;")
 
         is_mono = bool(tokens.get("monochrome", False))
         btn_nibp_fg = tokens['text_primary'] if is_mono else "#ffffff"
         btn_nibp_border = f"1px solid {tokens['border_input']}" if is_mono else f"1px solid {tokens['border_card']}"
-        self.btn_nibp_screen.setStyleSheet(f"""
+        vitals_btn_style = f"""
             QPushButton {{
                 background-color: {tokens['nav_btn_bg']};
                 color: {btn_nibp_fg};
-                font-size: 16px;
+                font-size: 20px;
                 font-weight: bold;
                 border-radius: 8px;
-                padding: 4px 10px;
+                padding: 4px 4px;
                 border: {btn_nibp_border};
             }}
             QPushButton:hover {{ background-color: {tokens['primary_hover'] if is_mono else tokens['primary']}; }}
-        """)
+            QPushButton:disabled {{
+                background-color: {tokens.get('btn_disabled_bg', '#cbd5e1')};
+                color: {tokens.get('btn_disabled_text', '#64748b')};
+            }}
+        """
+        for v_btn in (self.btn_nibp_measure, self.btn_nibp_history, self.btn_nibp_limits):
+            v_btn.setStyleSheet(vitals_btn_style)
 
         for btn in getattr(self, "blood_flow_buttons", []):
             btn.setStyleSheet(self._button_style("nav", btn.isEnabled()))
@@ -726,6 +766,8 @@ class DialysisScreen(QWidget):
             role = btn.property("color_role")
             bg = tokens["nav_btn_bg"] if role == "nav" else role
             btn.setStyleSheet(self._button_style(bg, btn.isEnabled()))
+
+        self._update_blood_pump_button_state()
 
     def update_values(self, new_values: dict):
         """Update all displayed values."""
@@ -778,6 +820,8 @@ class DialysisScreen(QWidget):
 
         if hasattr(self, 'parent_window') and hasattr(self.parent_window, 'state'):
             self.update_state(self.parent_window.state.current_phase)
+        else:
+            self._update_blood_pump_button_state()
 
     def _uf_removed_liters(self) -> float:
         pulses = int(safe_float(self.current_values.get("ultraFilterCycleCount", 0.0), 0.0))
@@ -834,9 +878,25 @@ class DialysisScreen(QWidget):
             if hasattr(alarms_screen, 'acknowledge_all_alarms'):
                 alarms_screen.acknowledge_all_alarms()
 
-    def show_nibp_config_screen(self):
-        if self.parent_window and hasattr(self.parent_window, "show_nibp_screen"):
-            self.parent_window.show_nibp_screen()
+    def _on_nibp_measure_clicked(self):
+        if self.parent_window:
+            if hasattr(self.parent_window, "_on_nibp_measure_requested"):
+                self.parent_window._on_nibp_measure_requested()
+            if hasattr(self.parent_window, "_on_nibp_measure_requested_for_history"):
+                self.parent_window._on_nibp_measure_requested_for_history()
+
+    def set_nibp_measure_enabled(self, enabled: bool):
+        if hasattr(self, "btn_nibp_measure") and self.btn_nibp_measure is not None:
+            self.btn_nibp_measure.setEnabled(enabled)
+
+    def update_nibp_error(self, error_code: str, error_text: str):
+        if error_code == "M15" and "fallo repetido" in error_text:
+            self.set_nibp_measure_enabled(False)
+        else:
+            self.set_nibp_measure_enabled(True)
+
+    def clear_nibp_error(self):
+        self.set_nibp_measure_enabled(True)
 
     def _format_display_value(self, tag: str, value):
         val_float = safe_float(value, 0.0)
@@ -1133,6 +1193,58 @@ class DialysisScreen(QWidget):
             btn.setEnabled(enabled)
             btn.setStyleSheet(self._button_style("nav", enabled))
 
+    def _is_blood_pump_running(self) -> bool:
+        pump_start_state = safe_int(self.current_values.get("bloodPumpStartButton", 0), 0)
+        pump_stop_state = safe_int(self.current_values.get("bloodPumpStopButton", 0), 0)
+        return pump_start_state == 1 and pump_stop_state == 0
+
+    def _handle_dual_pump_toggle(self, start_tag: str, stop_tag: str, enabled: bool):
+        if enabled:
+            logger.info(f"Enviando comando Encender para {start_tag}")
+            self.on_user_boolean_command(start_tag, True)
+            self.on_user_boolean_command(stop_tag, False)
+        else:
+            logger.info(f"Enviando comando Detener para {stop_tag}")
+            self.on_user_boolean_command(stop_tag, True)
+            self.on_user_boolean_command(start_tag, False)
+
+    def _on_blood_pump_toggle_clicked(self):
+        if self._is_blood_pump_running():
+            self._handle_dual_pump_toggle("bloodPumpStartButton", "bloodPumpStopButton", False)
+        else:
+            self._handle_dual_pump_toggle("bloodPumpStartButton", "bloodPumpStopButton", True)
+
+    def _update_blood_pump_button_state(self):
+        btn = getattr(self, "btn_blood_pump_toggle", None)
+        if btn is None:
+            return
+        state_mgr = getattr(self.parent_window, "state", None)
+        current_phase = getattr(state_mgr, "current_phase", None)
+        gemma_state = getattr(state_mgr, "current_gemma_state", None)
+        raw_status = self.current_values.get("primingProcessStatus")
+        status_code = safe_int(raw_status, 1) if raw_status is not None else 1
+
+        is_running = self._is_blood_pump_running()
+        btn.setText("Detener" if is_running else "Encender")
+
+        blocked = (
+            current_phase == TreatmentPhase.RUNNING
+            or status_code == 14
+            or gemma_state in (GemmaState.F1, GemmaState.D3)
+        )
+        enabled = not blocked
+        btn.setEnabled(enabled)
+
+        tokens = ThemeManager.get_tokens()
+        is_mono = bool(tokens.get("monochrome", False))
+        if not enabled:
+            btn.setStyleSheet(self._button_style(tokens["success"], False))
+        elif is_running:
+            stop_bg = tokens["danger"] if is_mono else "#DD2911"
+            btn.setStyleSheet(self._button_style(stop_bg, True))
+        else:
+            btn.setStyleSheet(self._button_style(tokens["success"], True))
+
     def _set_end_therapy_button_enabled(self, enabled: bool):
         btn_end = self.action_buttons.get("FINALIZAR\nTERAPIA")
         if btn_end:
@@ -1193,6 +1305,7 @@ class DialysisScreen(QWidget):
         elif gemma_code in ("D1", "D2", "F4", "PZ", "F3"):
             end_enabled = False
         self._set_end_therapy_button_enabled(end_enabled)
+        self._update_blood_pump_button_state()
 
     def update_gemma_state(self, gemma_state):
         """Aplica restricciones específicas de GEMMA (D1/D2/A5/PZ/F4/D3)."""
@@ -1213,3 +1326,4 @@ class DialysisScreen(QWidget):
             self._set_end_therapy_button_enabled(True)
         elif code in ("D1", "D2", "F4", "PZ", "F3"):
             self._set_end_therapy_button_enabled(False)
+        self._update_blood_pump_button_state()
