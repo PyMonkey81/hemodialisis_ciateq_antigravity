@@ -73,17 +73,7 @@ def _make_shell():
     window.left_content = MagicMock()
     window.right_content = MagicMock()
 
-    window.navigation_buttons = {
-        "Inicio": QPushButton("Inicio"),
-        "Resumen\nTerapia": QPushButton("Resumen\nTerapia"),
-        "Iniciar\nTratamiento": QPushButton("Iniciar\nTratamiento"),
-        "Finalizar\nTerapia": QPushButton("Finalizar\nTerapia"),
-        "Historial": QPushButton("Historial"),
-    }
-
     shell = MainShell(window)
-    window._get_current_screen_nav_text = shell._get_current_screen_nav_text
-    window._highlight_active_nav_button = shell._highlight_active_nav_button
     window._update_treatment_mode_label_state = shell._update_treatment_mode_label_state
     window._update_buttons_state = shell._update_buttons_state
     return window, shell
@@ -205,24 +195,16 @@ def test_accept_dialysis_mode_from_cleaning_confirmed_writes_and_navigates(qapp)
             mock_dialysis.assert_called_once()
 
 
-def test_cleaning_nav_bar_and_screen_mapping(qapp):
+def test_main_shell_has_no_global_nav_bar(qapp):
     window, shell = _make_shell()
-    window.state.current_phase = TreatmentPhase.CLEANING
-    window.screen_stack.currentWidget.return_value = window.cleaning_screen
-
-    assert shell._get_current_screen_nav_text() == ""
-    assert "Limpieza" not in window.navigation_buttons
-
-    shell._refresh_navigation_bar()
-    assert window.navigation_buttons["Historial"].isEnabled() is True
-    assert window.navigation_buttons["Resumen\nTerapia"].isEnabled() is False
-
-    with patch.object(window, "_highlight_active_nav_button") as mock_hl:
-        shell.show_cleaning_screen()
-        mock_hl.assert_not_called()
+    assert not hasattr(shell, "_refresh_navigation_bar")
+    assert not hasattr(shell, "_highlight_active_nav_button")
+    assert not hasattr(shell, "_get_current_screen_nav_text")
+    shell.show_cleaning_screen()
+    window.screen_stack.setCurrentWidget.assert_called_with(window.cleaning_screen)
 
 
-def test_status_label_visible_on_home_and_alarms_return_navigation(qapp):
+def test_status_label_hidden_on_home_visible_off_home_and_alarms_return(qapp):
     window, shell = _make_shell()
     window.status_label = QPushButton("RECONECTANDO")
     window.current_process_status = QPushButton("PROCESO: --")
@@ -231,8 +213,13 @@ def test_status_label_visible_on_home_and_alarms_return_navigation(qapp):
     window.screen_stack.currentWidget.return_value = window._main_screen
 
     shell._apply_home_chrome()
-    assert window.status_label.isHidden() is False
+    assert window.status_label.isHidden() is True
     assert window.current_process_status.isHidden() is True
+
+    window.screen_stack.currentWidget.return_value = window.dialysis_screen
+    shell._apply_home_chrome()
+    assert window.status_label.isHidden() is False
+    assert window.current_process_status.isHidden() is False
 
     # Origin saved before switching to alarms_screen
     window.screen_stack.currentWidget.return_value = window.history_screen
@@ -267,3 +254,226 @@ def test_alarms_screen_has_regresar_button_left_of_reset(qapp):
     assert screen.btn_back.height() == screen.btn_reset_pumps.height()
     screen.btn_back.click()
     parent.return_from_alarms_screen.assert_called_once()
+
+
+def test_dialysis_screen_end_therapy_button_and_gemma_states(qapp):
+    from gui.therapy.dialysis_screenV2 import DialysisScreen
+
+    class DummyParent(QWidget):
+        def __init__(self):
+            super().__init__()
+            self._confirm_end_therapy = MagicMock()
+            self.start_treatment = MagicMock()
+            self.pause_treatment = MagicMock()
+            self.start_priming = MagicMock()
+            self.stop_priming = MagicMock()
+            self.show_ktv_screen = MagicMock()
+            self.state = MagicMock()
+            self.state.current_gemma_state = GemmaState.A1
+
+    parent = DummyParent()
+    screen = DialysisScreen(parent=parent)
+    btn_end = screen.action_buttons["FINALIZAR\nTERAPIA"]
+    btn_silence = screen.action_buttons["SILENCIAR \n ALARMA"]
+    assert btn_end.height() == 78
+    assert btn_end.height() == btn_silence.height()
+    assert btn_end.property("color_role") == "#DD2911"
+
+    btn_end.click()
+    parent._confirm_end_therapy.assert_called_once()
+
+    for phase, expected in [
+        (TreatmentPhase.PREPARING, True),
+        (TreatmentPhase.READY, True),
+        (TreatmentPhase.RUNNING, True),
+        (TreatmentPhase.PAUSED, True),
+        (TreatmentPhase.IDLE, False),
+        (TreatmentPhase.CLEANING, False),
+        (TreatmentPhase.ERROR, False),
+    ]:
+        parent.state.current_gemma_state = GemmaState.A1
+        screen.update_state(phase)
+        assert btn_end.isEnabled() is expected
+
+    for gemma, expected in [
+        (GemmaState.A5, True),
+        (GemmaState.D3, True),
+        (GemmaState.D1, False),
+        (GemmaState.D2, False),
+        (GemmaState.F4, False),
+    ]:
+        screen.update_gemma_state(gemma)
+        assert btn_end.isEnabled() is expected
+
+
+def test_main_screen_gemma_buttons_and_logo_button_navigation(qapp):
+    from PySide6.QtWidgets import QLabel, QStackedWidget
+    from gui.appMainHemodialysis import LogoButton
+    from gui.therapy.main_screen import MainScreen
+
+    screen = MainScreen()
+    assert type(screen.subtitle_label) is QLabel
+    assert not hasattr(screen, "_service_tap_count")
+
+    dialysis_calls = []
+    shutdown_calls = []
+    screen.dialysis_requested.connect(lambda: dialysis_calls.append(True))
+    screen.shutdown_requested.connect(lambda: shutdown_calls.append(True))
+
+    terapia_allowed = {
+        GemmaState.A1, GemmaState.A2, GemmaState.A3, GemmaState.A4,
+        GemmaState.A5, GemmaState.A6, GemmaState.PZ, GemmaState.F2, GemmaState.F4,
+    }
+    service_shutdown_allowed = {
+        GemmaState.A1, GemmaState.A4, GemmaState.A6, GemmaState.PZ, GemmaState.F4,
+    }
+
+    for gs in GemmaState:
+        screen.update_gemma_state(gs)
+        assert screen.btn_therapy.isEnabled() is (gs in terapia_allowed)
+        assert screen.btn_service.isEnabled() is (gs in service_shutdown_allowed)
+        assert screen.btn_shutdown.isEnabled() is (gs in service_shutdown_allowed)
+
+    screen.update_gemma_state(GemmaState.A1)
+    screen.btn_therapy.click()
+    screen.btn_shutdown.click()
+    assert dialysis_calls == [True]
+    assert shutdown_calls == [True]
+
+    # LogoButton: solo desde dialysis_screen según primingProcessStatus y treatmentModeSelection
+    class DummyWin(QWidget):
+        def __init__(self):
+            super().__init__()
+            self.current_values = {}
+            self.screen_stack = QStackedWidget()
+            self.dialysis_screen = QWidget()
+            self.other_screen = QWidget()
+            self.screen_stack.addWidget(self.dialysis_screen)
+            self.screen_stack.addWidget(self.other_screen)
+
+    win = DummyWin()
+    home_calls = []
+    logo = LogoButton(
+        icon_path="",
+        home_callback=lambda: home_calls.append(True),
+        screen_stack=win.screen_stack,
+        parent=win,
+    )
+
+    win.screen_stack.setCurrentWidget(win.other_screen)
+    logo._handle_short_press()
+    assert home_calls == []
+
+    win.screen_stack.setCurrentWidget(win.dialysis_screen)
+    for status, mode, expected in [
+        (None, None, True),   # default status=1 (ESPERA)
+        (1, 0, True),
+        (10, 0, True),
+        (13, 0, True),
+        (15, 0, True),
+        (16, 0, True),
+        (14, 0, False),       # terapia en curso
+        (9, 0, False),        # terapia degradada
+        (12, 0, False),       # terapia degradada
+        (2, 3, False),        # limpieza
+        (3, 3, False),
+        (4, 3, False),
+        (5, 3, False),
+        (6, 3, False),
+        (2, 0, True),         # cebado en modo diálisis sí puede volver a Inicio
+    ]:
+        home_calls.clear()
+        win.current_values = {}
+        if status is not None:
+            win.current_values["primingProcessStatus"] = status
+        if mode is not None:
+            win.current_values["treatmentModeSelection"] = mode
+        logo._handle_short_press()
+        assert bool(home_calls) is expected
+
+
+def test_close_buttons_and_history_button_across_screens(qapp):
+    from gui.therapy.therapy_config_screenV2 import TherapyConfigScreen
+    from gui.therapy.heparin_config_screenV2 import HeparinConfigScreen
+    from gui.therapy.patient_config_screen import PatientConfigScreen
+    from gui.therapy.ktv_screen import KTVScreen
+    from gui.service.options_screen import OptionsScreen
+    from gui.service.history_screen import HistoryScreen
+
+    class DummyParent(QWidget):
+        def __init__(self):
+            super().__init__()
+            self.current_values = {}
+            self.treatment_history = []
+            self.cleaning_history = []
+            self.show_dialysis_screen = MagicMock()
+            self.show_history_screen = MagicMock()
+            self.show_therapy_config_screen = MagicMock()
+            self.show_options_screen = MagicMock()
+
+    parent = DummyParent()
+
+    tc = TherapyConfigScreen(parent=parent)
+    tc.btn_close.click()
+    tc.btn_history.click()
+    assert parent.show_dialysis_screen.call_count == 1
+    assert parent.show_history_screen.call_count == 1
+
+    hep = HeparinConfigScreen(parent=parent)
+    hep.btn_close.click()
+    assert parent.show_dialysis_screen.call_count == 2
+
+    pat = PatientConfigScreen(parent=parent)
+    pat.btn_close.click()
+    assert parent.show_dialysis_screen.call_count == 3
+
+    ktv = KTVScreen(parent=parent)
+    ktv.btn_close.click()
+    assert parent.show_dialysis_screen.call_count == 4
+
+    opt = OptionsScreen(parent=parent)
+    opt.btn_close.click()
+    assert parent.show_dialysis_screen.call_count == 5
+
+    hist = HistoryScreen(parent=parent)
+    hist.btn_close.click()
+    parent.show_therapy_config_screen.assert_called_once()
+
+
+def test_servicio_child_screens_close_to_options_screen(qapp):
+    from gui.components.real_time_variables import RealTimeVariablesMonitor
+    from gui.configuration.alarm_screen_service_config import AlarmScreenServiceConfig
+    from gui.configuration.cleanning_config_screen import CleanningConfigScreen
+    from gui.service.calibration_screen import CalibrationScreen
+    from gui.service.comm_port_screen import CommPortScreen
+    from gui.service.maintenance_screen import MaintenanceScreen
+    from gui.service.manual_mode_screen import ManualModeScreen
+    from gui.service.network_config_screen import NetworkConfigScreen
+    from gui.service.test_panel_screen import TestPanelScreen
+
+    class DummyParent(QWidget):
+        def __init__(self):
+            super().__init__()
+            self.current_values = {}
+            self.show_options_screen = MagicMock()
+            self.show_calibration_screen = MagicMock()
+            self.show_manual_mode_screen = MagicMock()
+
+    parent = DummyParent()
+    cfg_mgr = MagicMock()
+    cfg_mgr.get_all.return_value = {}
+
+    screens = [
+        TestPanelScreen(parent=parent),
+        ManualModeScreen(parent=parent),
+        CalibrationScreen(parent=parent),
+        NetworkConfigScreen(parent=parent),
+        RealTimeVariablesMonitor(parent=parent),
+        CommPortScreen(parent=parent),
+        MaintenanceScreen(parent=parent),
+        AlarmScreenServiceConfig(cfg_mgr, parent=parent),
+        CleanningConfigScreen(parent=parent),
+    ]
+    for scr in screens:
+        scr.btn_close.click()
+    assert parent.show_options_screen.call_count == len(screens)

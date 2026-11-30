@@ -1,6 +1,6 @@
 # gui/therapy/ktv_screen.py
 from PySide6.QtWidgets import (
-    QGridLayout, QWidget, QLabel, QPushButton,
+    QGridLayout, QHBoxLayout, QWidget, QLabel, QPushButton,
     QVBoxLayout, QSizePolicy, QFrame, QComboBox, QListWidget
 )
 from PySide6.QtCore import Qt, QDateTime
@@ -168,6 +168,15 @@ class KTVScreen(QWidget):
         layout.addWidget(data_container1, 1, 0)
         layout.addWidget(data_container2, 1, 1)
         layout.addWidget(self.plot_frame, 2, 0, 1, 2)
+
+        close_row = QHBoxLayout()
+        close_row.addStretch()
+        self.btn_close = QPushButton("Cerrar")
+        self.btn_close.setFixedSize(180, 52)
+        if self.parent_window and hasattr(self.parent_window, "show_dialysis_screen"):
+            self.btn_close.clicked.connect(self.parent_window.show_dialysis_screen)
+        close_row.addWidget(self.btn_close)
+        layout.addLayout(close_row, 3, 0, 1, 2)
 
         layout.setRowStretch(0, 2)
         layout.setRowStretch(1, 2)

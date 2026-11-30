@@ -51,6 +51,11 @@ class OptionsScreen(QWidget):
         self.title_label = QLabel("AJUSTES Y CONFIGURACIÓN DE SERVICIO")
         self.title_label.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
         header_row.addWidget(self.title_label)
+        self.btn_close = QPushButton("Cerrar")
+        self.btn_close.setFixedSize(160, 48)
+        if self.parent_window and hasattr(self.parent_window, "show_dialysis_screen"):
+            self.btn_close.clicked.connect(self.parent_window.show_dialysis_screen)
+        header_row.addWidget(self.btn_close)
         header_row.addStretch()
 
         # Selector rápido de tema en la barra superior de Servicio

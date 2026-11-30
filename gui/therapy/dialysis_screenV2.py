@@ -610,6 +610,7 @@ class DialysisScreen(QWidget):
             ("DETENER\nCEBADO", "nav", getattr(self.parent_window, "stop_priming", lambda: None)),
             ("Kt/V", "nav", getattr(self.parent_window, "show_ktv_screen", lambda: None)),
             ("SILENCIAR \n ALARMA", "#D9534F", self.silence_alarms),
+            ("FINALIZAR\nTERAPIA", "#DD2911", getattr(self.parent_window, "_confirm_end_therapy", lambda: None)),
         ]
 
         for i, item in enumerate(button_config):
@@ -1132,11 +1133,18 @@ class DialysisScreen(QWidget):
             btn.setEnabled(enabled)
             btn.setStyleSheet(self._button_style("nav", enabled))
 
+    def _set_end_therapy_button_enabled(self, enabled: bool):
+        btn_end = self.action_buttons.get("FINALIZAR\nTERAPIA")
+        if btn_end:
+            btn_end.setEnabled(enabled)
+            btn_end.setStyleSheet(self._button_style("#DD2911", enabled))
+
     def update_state(self, phase: TreatmentPhase):
         treatment_mode_selection = self.current_values.get("treatmentModeSelection", 0.0)
         if int(treatment_mode_selection or 0) == 3:
             self.set_priming_buttons_state(False, False)
             self.set_start_stop_buttons_state(False, False, False)
+            self._set_end_therapy_button_enabled(False)
             self._set_blood_flow_buttons_enabled(False)
             self._set_uf_values_enabled(False)
             return
@@ -1172,6 +1180,20 @@ class DialysisScreen(QWidget):
             self.set_priming_buttons_state(True, False)
             self.set_start_stop_buttons_state(False, False, False)
 
+        end_enabled = phase in (
+            TreatmentPhase.PREPARING,
+            TreatmentPhase.READY,
+            TreatmentPhase.RUNNING,
+            TreatmentPhase.PAUSED,
+        )
+        gemma_state = getattr(getattr(self.parent_window, "state", None), "current_gemma_state", None)
+        gemma_code = getattr(gemma_state, "code", None)
+        if gemma_code in ("A5", "D3"):
+            end_enabled = True
+        elif gemma_code in ("D1", "D2", "F4", "PZ", "F3"):
+            end_enabled = False
+        self._set_end_therapy_button_enabled(end_enabled)
+
     def update_gemma_state(self, gemma_state):
         """Aplica restricciones específicas de GEMMA (D1/D2/A5/PZ/F4/D3)."""
         code = getattr(gemma_state, "code", None)
@@ -1186,3 +1208,8 @@ class DialysisScreen(QWidget):
         else:
             self.set_priming_buttons_state(False, False)
             self.set_start_stop_buttons_state(False, False, False)
+
+        if code in ("A5", "D3"):
+            self._set_end_therapy_button_enabled(True)
+        elif code in ("D1", "D2", "F4", "PZ", "F3"):
+            self._set_end_therapy_button_enabled(False)

@@ -179,6 +179,15 @@ class MaintenanceScreen(QWidget):
         reset_layout.addWidget(self.btn_reset_clean)
         main_layout.addLayout(reset_layout)
 
+        close_row = QHBoxLayout()
+        close_row.addStretch()
+        self.btn_close = QPushButton("Cerrar")
+        self.btn_close.setFixedSize(180, 52)
+        if self.parent_window and hasattr(self.parent_window, "show_options_screen"):
+            self.btn_close.clicked.connect(self.parent_window.show_options_screen)
+        close_row.addWidget(self.btn_close)
+        main_layout.addLayout(close_row)
+
     # ==================== Métodos de actualización (Soporte legado por si acaso) ====================
     def update_power_on_hours(self, hours: int, minutes: int, seconds: int = 0):
         self.pon_value.setText(f"{hours:02d}:{minutes:02d}:{seconds:02d} hh:mm:ss")

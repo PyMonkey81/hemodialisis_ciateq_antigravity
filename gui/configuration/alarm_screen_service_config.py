@@ -245,7 +245,14 @@ class AlarmScreenServiceConfig(QWidget):
         self.btn_save.clicked.connect(self.save_enabled)
 
         btn_layout.addStretch()
+        self.btn_close = QPushButton("Cerrar")
+        self.btn_close.setFixedSize(220, 80)
+        self.btn_close.setStyleSheet(btn_style)
+        if self.parent_window and hasattr(self.parent_window, "show_options_screen"):
+            self.btn_close.clicked.connect(self.parent_window.show_options_screen)
+
         btn_layout.addWidget(self.btn_save)
+        btn_layout.addWidget(self.btn_close)
         main_layout.addLayout(btn_layout)
 
     # def setup_ui(self):

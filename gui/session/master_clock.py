@@ -14,7 +14,6 @@ class MasterClock:
         self.window.accumulated_therapy_seconds = 0
 
         self.window.current_treatment_start_date_time = None  # Variable para reporte de inicio/tratamiento
-        self.window.navigation_buttons = {}  # nuevo
 
     def _master_timer_tick(self):
         """Timer Maestro Centralizado"""
@@ -79,7 +78,7 @@ class MasterClock:
                 if self.window.screen_stack.currentWidget() == self.window.maintenance_screen:
                     self.window.timer_manager._update_maintenance_screen()
 
-                self.window._refresh_navigation_bar()
+                self.window._update_treatment_mode_label_state()
                 self.window.last_second_update = now
 
             if minute_elapsed:

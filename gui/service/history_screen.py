@@ -255,11 +255,17 @@ class HistoryScreen(QWidget):
         self.delete_btn.setFixedSize(230, 68)
         self.delete_btn.clicked.connect(self.confirm_delete_all)
 
+        self.btn_close = QPushButton("Cerrar")
+        self.btn_close.setFixedSize(180, 68)
+        if self.parent_window and hasattr(self.parent_window, "show_therapy_config_screen"):
+            self.btn_close.clicked.connect(self.parent_window.show_therapy_config_screen)
+
         btn_layout.addStretch()
         btn_layout.addWidget(self.btn_view_report)
         btn_layout.addWidget(self.btn_export_pdf)
         btn_layout.addWidget(self.export_btn)
         btn_layout.addWidget(self.delete_btn)
+        btn_layout.addWidget(self.btn_close)
         btn_layout.addStretch()
 
         main_layout.addLayout(btn_layout)

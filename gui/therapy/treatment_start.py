@@ -36,7 +36,6 @@ class TreatmentStart:
                 success = self.window.treatment_controller.start_treatment()
                 if success:
                     self.window._update_therapy_time_displays()
-                    self.window._refresh_navigation_bar()
                     self.window.screen_state_manager.update_all_screens(self.window.state.current_phase)
                 return
             
@@ -137,7 +136,6 @@ class TreatmentStart:
             success = self.window.treatment_controller.start_treatment()
             if success:
                 self.window._update_therapy_time_displays()
-                self.window._refresh_navigation_bar()
                 self.window.screen_state_manager.update_all_screens(self.window.state.current_phase)
 
     def _show_filter_fill_dialog_main(self):
@@ -303,14 +301,14 @@ class TreatmentStart:
         success = self.window.treatment_controller.pause_treatment()
         if success:
             self.window._update_therapy_time_displays()
-            self.window._refresh_navigation_bar()
+            self.window._update_treatment_mode_label_state()
 
     def stop_treatment(self):
         """Delegado al TreatmentController"""
         success = self.window.treatment_controller.stop_treatment()
         if success:
             self.window._update_therapy_time_displays()
-            self.window._refresh_navigation_bar()
+            self.window._update_treatment_mode_label_state()
             self.window._reset_filter_fill_flags()
 
     def _on_state_changed(self, phase: TreatmentPhase, reason: str):
@@ -328,7 +326,7 @@ class TreatmentStart:
         self.window._prev_treatment_phase = phase
 
         self.window._update_buttons_state()
-        self.window._refresh_navigation_bar()
+        self.window._update_treatment_mode_label_state()
         self.window.screen_state_manager.update_all_screens(phase)  # MODIFICADO: Esto llamará a KTVScreen.update_state
         self.window.ktv_controller.update_app_state(
             phase,

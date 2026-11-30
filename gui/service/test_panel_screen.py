@@ -409,6 +409,15 @@ class TestPanelScreen(QWidget):
         layout.addWidget(self.led_area, 0, 3, 1, 1) # led_area now takes col 3
         layout.addWidget(self.bottom_control, 1, 0, 1, 4) # bottom_control now takes col 0, 1, 2, 3
 
+        close_row = QHBoxLayout()
+        close_row.addStretch()
+        self.btn_close = QPushButton("Cerrar")
+        self.btn_close.setFixedSize(180, 52)
+        if self.parent_window and hasattr(self.parent_window, "show_options_screen"):
+            self.btn_close.clicked.connect(self.parent_window.show_options_screen)
+        close_row.addWidget(self.btn_close)
+        layout.addLayout(close_row, 2, 0, 1, 4)
+
 
     def _add_output_row(self, grid, row, col, label_text, unit_text, label_style="", indicator_style=""):
         """Helper to add a labeled output row (label + value + unit)."""

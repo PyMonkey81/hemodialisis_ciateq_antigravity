@@ -27,6 +27,7 @@ class ScreenStateManager(QObject):
         )
 
         screen_attrs = (
+            "_main_screen",
             "dialysis_screen",
             "cleaning_screen",
             "maintenance_screen",

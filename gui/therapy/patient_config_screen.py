@@ -250,12 +250,18 @@ class PatientConfigScreen(QWidget):
         root.addWidget(self.form_group)
 
         btn_layout = QHBoxLayout()
+        btn_layout.setSpacing(16)
         self.btn_save = QPushButton("Guardar y Seleccionar")
         self.btn_save.setFixedSize(320, 52)
         self.btn_save.clicked.connect(self._save_patient)
         self.btn_save.setEnabled(False)
+        self.btn_close = QPushButton("Cerrar")
+        self.btn_close.setFixedSize(180, 52)
+        if self.parent_window and hasattr(self.parent_window, "show_dialysis_screen"):
+            self.btn_close.clicked.connect(self.parent_window.show_dialysis_screen)
         btn_layout.addStretch()
         btn_layout.addWidget(self.btn_save)
+        btn_layout.addWidget(self.btn_close)
         btn_layout.addStretch()
         root.addLayout(btn_layout)
         root.addStretch()

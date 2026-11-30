@@ -5,13 +5,12 @@
 Pantalla de inicio / bienvenida de la interfaz HMI modernizada y compatible con temas.
 """
 
-from PySide6.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout, QLabel, QFrame, QSizePolicy
+from PySide6.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout, QLabel, QFrame, QPushButton, QSizePolicy
 from PySide6.QtCore import Qt, Signal
 import json
 import logging
-import time
 from _version import __version__
-from core.state_manager import GemmaState, TreatmentPhase
+from core.state_manager import GemmaState
 from gui.components.floating_message import FloatingMessage
 from gui.components.numpad_modal import NumpadDialog
 from gui.theme_manager import ThemeManager
@@ -19,14 +18,25 @@ from utilities.platform_runtime import get_runtime_data_path
 
 logger = logging.getLogger(__name__)
 
+_TERAPIA_ALLOWED_GEMMA = frozenset({
+    GemmaState.A1,
+    GemmaState.A2,
+    GemmaState.A3,
+    GemmaState.A4,
+    GemmaState.A5,
+    GemmaState.A6,
+    GemmaState.PZ,
+    GemmaState.F2,
+    GemmaState.F4,
+})
 
-class _ClickableBrandLabel(QLabel):
-    clicked = Signal()
-
-    def mousePressEvent(self, event):
-        if event.button() == Qt.LeftButton:
-            self.clicked.emit()
-        super().mousePressEvent(event)
+_SERVICE_SHUTDOWN_ALLOWED_GEMMA = frozenset({
+    GemmaState.A1,
+    GemmaState.A4,
+    GemmaState.A6,
+    GemmaState.PZ,
+    GemmaState.F4,
+})
 
 
 class MainScreen(QWidget):
@@ -35,17 +45,18 @@ class MainScreen(QWidget):
     """
 
     service_access_granted = Signal()
+    dialysis_requested = Signal()
+    shutdown_requested = Signal()
 
     def __init__(self):
         super().__init__()
-        self._service_tap_count = 0
-        self._service_last_tap_ms = 0.0
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
         self.setup_ui()
 
         tm = ThemeManager.instance()
         tm.theme_changed.connect(self.apply_theme_styles)
         self.apply_theme_styles(tm.current_theme_name)
+        self.update_gemma_state(GemmaState.A1)
 
     def setup_ui(self):
         main_layout = QVBoxLayout(self)
@@ -70,9 +81,8 @@ class MainScreen(QWidget):
         hero_layout.addWidget(self.title_label)
 
         # Subtítulo / Marca
-        self.subtitle_label = _ClickableBrandLabel("Yeztli")
+        self.subtitle_label = QLabel("Yeztli")
         self.subtitle_label.setAlignment(Qt.AlignCenter)
-        self.subtitle_label.clicked.connect(self._on_brand_tapped)
         hero_layout.addWidget(self.subtitle_label)
 
         # Separador decorativo
@@ -123,18 +133,48 @@ class MainScreen(QWidget):
         hero_layout.addLayout(meta_row)
 
         main_layout.addWidget(self.hero_card, alignment=Qt.AlignCenter)
+        main_layout.addSpacing(24)
+
+        # Tarjeta inferior centrada con acciones principales
+        self.actions_card = QFrame()
+        actions_layout = QHBoxLayout(self.actions_card)
+        actions_layout.setContentsMargins(28, 20, 28, 20)
+        actions_layout.setSpacing(24)
+
+        self.btn_therapy = QPushButton("Terapia")
+        self.btn_therapy.setFixedSize(240, 82)
+        self.btn_therapy.clicked.connect(self.dialysis_requested.emit)
+
+        self.btn_service = QPushButton("Servicio")
+        self.btn_service.setFixedSize(240, 82)
+        self.btn_service.clicked.connect(self._on_service_clicked)
+
+        self.btn_shutdown = QPushButton("Apagar")
+        self.btn_shutdown.setFixedSize(240, 82)
+        self.btn_shutdown.clicked.connect(self.shutdown_requested.emit)
+
+        actions_layout.addWidget(self.btn_therapy)
+        actions_layout.addWidget(self.btn_service)
+        actions_layout.addWidget(self.btn_shutdown)
+
+        main_layout.addWidget(self.actions_card, alignment=Qt.AlignCenter)
         main_layout.addStretch(1)
         logger.info("MainScreen initialized successfully.")
 
-    def _is_therapy_running_or_paused(self) -> bool:
-        main_win = self.window()
-        state = getattr(main_win, "state", None)
-        if state is None:
-            return False
-        gemma_state = getattr(state, "current_gemma_state", None)
+    def showEvent(self, event):
+        super().showEvent(event)
+        state = getattr(self.window(), "state", None)
+        gemma_state = getattr(state, "current_gemma_state", None) if state is not None else None
         if gemma_state is not None:
-            return gemma_state in (GemmaState.F1, GemmaState.D3, GemmaState.A3)
-        return getattr(state, "current_phase", None) in (TreatmentPhase.RUNNING, TreatmentPhase.PAUSED)
+            self.update_gemma_state(gemma_state)
+
+    def update_gemma_state(self, gemma_state):
+        if gemma_state is None:
+            return
+        self.btn_therapy.setEnabled(gemma_state in _TERAPIA_ALLOWED_GEMMA)
+        can_service_or_shutdown = gemma_state in _SERVICE_SHUTDOWN_ALLOWED_GEMMA
+        self.btn_service.setEnabled(can_service_or_shutdown)
+        self.btn_shutdown.setEnabled(can_service_or_shutdown)
 
     @staticmethod
     def _load_or_create_service_code() -> str:
@@ -158,23 +198,7 @@ class MainScreen(QWidget):
         else:
             FloatingMessage(self).show_warning_message("Código incorrecto", 3000)
 
-    def _on_brand_tapped(self):
-        if self._is_therapy_running_or_paused():
-            self._service_tap_count = 0
-            return
-
-        # La entrada al modo servicio queda descrita en el manual de operación.
-        now_ms = time.monotonic() * 1000.0
-        if self._service_tap_count > 0 and (now_ms - self._service_last_tap_ms) > 2000.0:
-            self._service_tap_count = 0
-
-        self._service_tap_count += 1
-        self._service_last_tap_ms = now_ms
-
-        if self._service_tap_count < 5:
-            return
-
-        self._service_tap_count = 0
+    def _on_service_clicked(self):
         expected_code = self._load_or_create_service_code()
         dialog = NumpadDialog(self.window(), initial_value="", title="Código de Servicio")
         if dialog.exec():
@@ -233,3 +257,45 @@ class MainScreen(QWidget):
             cap.setStyleSheet(caption_style)
         for val in (self.lbl_dev_val, self.lbl_ver_val, self.lbl_mode_val):
             val.setStyleSheet(val_style)
+
+        if hasattr(self, "actions_card"):
+            self.actions_card.setStyleSheet(
+                f"QFrame {{ background-color: {tokens['bg_card']}; "
+                f"border: 2px solid {tokens['border_card']}; border-radius: 20px; }}"
+            )
+            btn_bg = tokens.get("nav_btn_bg", "#06298a")
+            btn_fg = tokens.get("text_primary", "#374151") if bool(tokens.get("monochrome", False)) else "#ffffff"
+            disabled_bg = tokens.get("btn_disabled_bg", "#cbd5e1")
+            disabled_fg = tokens.get("btn_disabled_text", "#64748b")
+            shutdown_bg = btn_bg if bool(tokens.get("monochrome", False)) else tokens.get("danger", "#DD2911")
+            primary_btn_style = f"""
+                QPushButton {{
+                    background-color: {btn_bg};
+                    color: {btn_fg};
+                    font-size: 26px;
+                    font-weight: bold;
+                    border-radius: 12px;
+                    border: none;
+                }}
+                QPushButton:disabled {{
+                    background-color: {disabled_bg};
+                    color: {disabled_fg};
+                }}
+            """
+            shutdown_btn_style = f"""
+                QPushButton {{
+                    background-color: {shutdown_bg};
+                    color: {btn_fg};
+                    font-size: 26px;
+                    font-weight: bold;
+                    border-radius: 12px;
+                    border: none;
+                }}
+                QPushButton:disabled {{
+                    background-color: {disabled_bg};
+                    color: {disabled_fg};
+                }}
+            """
+            self.btn_therapy.setStyleSheet(primary_btn_style)
+            self.btn_service.setStyleSheet(primary_btn_style)
+            self.btn_shutdown.setStyleSheet(shutdown_btn_style)

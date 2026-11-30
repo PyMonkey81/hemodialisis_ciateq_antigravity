@@ -246,11 +246,6 @@ class MainShell:
             self.window.current_process_status.setStyleSheet(self.window._build_header_label_style("#2bbd37", is_process=True))
         if hasattr(self.window, "status_label") and self.window.status_label is not None:
             self.window.refresh_alarms_label()
-        if hasattr(self.window, "_update_navigation_bar"):
-            self.window._update_navigation_bar()
-
-        if hasattr(self.window, "nav_bar") and self.window.nav_bar is not None:
-            self.window.nav_bar.setStyleSheet(f"background: {bg_nav}; border-top: 1px solid {border};")
 
         if hasattr(self.window, "footer_bar") and self.window.footer_bar is not None:
             self.window.footer_bar.setStyleSheet(f"background: {bg_header}; border-top: 1px solid {border};")
@@ -322,16 +317,17 @@ class MainShell:
             stack_palette.setColor(self.window.screen_stack.backgroundRole(), QColor(bg_primary))
             self.window.screen_stack.setPalette(stack_palette)
 
-        self.window._refresh_navigation_bar()
+        self.window._update_treatment_mode_label_state()
 
     def _apply_home_chrome(self, *_):
-        """En Inicio oculta los indicadores del header (deja solo logos) y deja solo Resumen Terapia/Diálisis y Servicio en la barra."""
+        """En Inicio oculta los indicadores del header (deja solo logos)."""
         on_home = (
             hasattr(self.window, "screen_stack")
             and hasattr(self.window, "_main_screen")
             and self.window.screen_stack.currentWidget() is self.window._main_screen
         )
         for attr in (
+            "status_label",
             "current_process_status",
             "treatment_mode_selected",
             "remaining_time_display",
@@ -340,13 +336,6 @@ class MainShell:
             widget = getattr(self.window, attr, None)
             if widget is not None:
                 widget.setVisible(not on_home)
-
-        for text, btn in getattr(self.window, "navigation_buttons", {}).items():
-            if btn is not None:
-                if on_home:
-                    btn.setVisible(text in ("Diálisis", "Resumen\nTerapia"))
-                else:
-                    btn.setVisible(True)
 
     def _confirm_stop_cleaning(self) -> bool:
         dialog = FloatingConfirmDialog(self.window)
@@ -427,217 +416,8 @@ class MainShell:
                 self.window._build_header_label_style("#6b7280", is_process=False)
             )
 
-    def _get_current_screen_nav_text(self) -> str:
-        """Devuelve el texto del botón de navegación correspondiente a la pantalla actual."""
-        current = self.window.screen_stack.currentWidget()
-
-        nav_buttons = getattr(self.window, "navigation_buttons", {}) or {}
-        dialysis_nav_text = (
-            "Diálisis"
-            if ("Diálisis" in nav_buttons and "Resumen\nTerapia" not in nav_buttons)
-            else "Resumen\nTerapia"
-        )
-
-        mapping = {
-            self.window._main_screen: "Inicio",
-            self.window.dialysis_screen: dialysis_nav_text,
-            self.window.options_screen: "Servicio",
-            self.window.history_screen: "Historial",
-            self.window.KTVScreen: dialysis_nav_text,                    # ← Importante
-            self.window.patient_config_screen: dialysis_nav_text,
-            self.window.therapy_config_screen: dialysis_nav_text,
-            self.window.conductivity_profile_screen: dialysis_nav_text,
-            self.window.uf_profile_screen: dialysis_nav_text,
-            self.window.heparin_config_screen: dialysis_nav_text,
-        }
-
-        # Pantallas de servicio
-        service_screens = {
-            self.window.manual_mode_screen, self.window.test_panel_screen,
-            self.window.calibration_screen, self.window.network_config_screen,
-            self.window.comm_port_screen, self.window.maintenance_screen,
-            self.window._cleanning_config_screen, self.window.alarm_service_screen_config,
-            self.window.theme_config_screen
-        }
-
-        if current in mapping:
-            return mapping[current]
-        if current in service_screens:
-            return "Servicio"
-
-        return ""
-
-    def _highlight_active_nav_button(self, active_button_text: str):
-        """Resalta el botón activo y restaura el resto."""
-        if not active_button_text:
-            return
-
-        for text, btn in self.window.navigation_buttons.items():
-            if text == active_button_text:
-                btn.setStyleSheet(self.window.BTN_ACTIVE_STYLE)
-            elif text in ["Inicio", "Diálisis", "Resumen\nTerapia",
-                          "Servicio", "Historial"]:
-                # Solo restauramos estilo si el botón está habilitado
-                if btn.isEnabled():
-                    btn.setStyleSheet(self.window.BTN_ENABLED_DEFAULT_STYLE)
-
-    def _refresh_navigation_bar(self):
-        """Lógica centralizada y clara según especificación del usuario"""
-        if not self.window.serial_comm or not self.window.serial_comm.is_connected:
-            self.window._handle_disconnected_state()
-            self.window._update_treatment_mode_label_state()
-            return
-        # status_code = int(self.window.current_values.get("primingProcessStatus", 0))
-        temp_actual = safe_float(self.window.current_values.get("dialyTempIFProcessData", 0.0), 0.0)
-        temp_set    = safe_float(self.window.current_values.get("dialyTempControlSetPoint", 0.0), 0.0)
-        cond_actual = safe_float(self.window.current_values.get("dialyCondVariableData", 0.0), 0.0)
-        cond_set    = safe_float(self.window.current_values.get("dialyCondControlSetPoint", 0.0), 0.0)
-
-        # 2. Lógica de validación (Tolerancias)
-        temp_ok = (temp_actual - temp_set <= 2.0) and (temp_set - temp_actual <= 5.0)
-        cond_ok = abs(cond_actual - cond_set) <= 2.0
-
-        phase = self.window.state.current_phase
-        status_code = safe_int(self.window.current_values.get("primingProcessStatus", 0), 0)
-        treatment_mode = safe_int(self.window.current_values.get("treatmentModeSelection", 0), 0)
-        # 1. OBTENER TEXTO DE PANTALLA ACTUAL 
-        current_nav_text = self.window._get_current_screen_nav_text()
-
-        for text, btn in self.window.navigation_buttons.items():
-            enabled = False
-
-            # ==================== REGLAS POR BOTÓN ====================
-            if text == "Servicio":
-                enabled = True  # Siempre accesible (configuración, mantenimiento, etc.)
-
-            elif text == "Historial":
-                enabled = True
-
-            elif text in ("Diálisis", "Resumen\nTerapia"):
-                enabled = phase not in (TreatmentPhase.CLEANING,)
-
-            elif text == "Inicio":
-                enabled = phase in (TreatmentPhase.IDLE, TreatmentPhase.PREPARING)
-
-            elif text == "Iniciar\nTratamiento":
-                enabled = phase in (TreatmentPhase.READY, TreatmentPhase.PAUSED)
-
-            elif text == "Finalizar\nTerapia":
-                enabled = phase in (
-                    TreatmentPhase.PREPARING,
-                    TreatmentPhase.READY,
-                    TreatmentPhase.RUNNING,
-                    TreatmentPhase.PAUSED,
-                )
-
-            # ==================== RESTRICCIONES POR ESTADO ====================
-            if phase == TreatmentPhase.CLEANING:
-                enabled = text in ["Historial", "Servicio"]
-
-            elif phase == TreatmentPhase.RUNNING:
-                enabled = text in ["Diálisis", "Resumen\nTerapia", "Historial", "Finalizar\nTerapia"]
-
-            elif phase == TreatmentPhase.PAUSED:
-                enabled = text in ["Diálisis", "Resumen\nTerapia", "Iniciar\nTratamiento", "Servicio",
-                             "Historial", "Finalizar\nTerapia"]
-                if text == "Iniciar\nTratamiento":
-                    enabled = self.window._can_start_treatment()
-
-            elif phase == TreatmentPhase.READY:
-                enabled = text in ["Diálisis", "Resumen\nTerapia", "Iniciar\nTratamiento", "Servicio",
-                             "Historial", "Finalizar\nTerapia"]
-                if text == "Iniciar\nTratamiento":
-                    # enabled = temp_ok and cond_ok
-                    enabled = self.window._can_start_treatment()
-                # Deshabilitamos explícitamente estos
-                if text == "Inicio":
-                    enabled = False
-
-            elif phase == TreatmentPhase.PREPARING:
-                status = int(self.window.current_values.get("primingProcessStatus", 0))
-                if self.window.hardware_mapper.is_preparing(status):
-                    # Durante cebado normal
-                    enabled = text in ["Diálisis", "Resumen\nTerapia", "Historial", "Servicio", "Finalizar\nTerapia"]
-                else:
-                    # Cuando se detiene el priming
-                    enabled = True
-
-            elif phase == TreatmentPhase.IDLE:
-                enabled = text in ["Diálisis", "Resumen\nTerapia", "Inicio",
-                                 "Servicio", "Historial"]
-
-            # ==================== REGLAS GEMMA ESPECÍFICAS ====================
-            gemma_state = getattr(self.window.state, "current_gemma_state", None)
-            if gemma_state in (GemmaState.D1, GemmaState.D2):
-                enabled = text in ["Resumen\nTerapia", "Historial", "Servicio"]
-            elif gemma_state == GemmaState.A5:
-                enabled = text in [
-                    "Inicio",
-                    "Resumen\nTerapia",
-                    "Historial",
-                    "Servicio",
-                    "Finalizar\nTerapia",
-                ]
-            elif gemma_state == GemmaState.D3:
-                enabled = text in ["Diálisis", "Resumen\nTerapia", "Historial", "Finalizar\nTerapia"]
-            elif gemma_state == GemmaState.F4:
-                enabled = text in ["Inicio", "Resumen\nTerapia", "Servicio", "Historial"]
-
-            # Aplicar estado
-            btn.setEnabled(enabled)
-
-            # ==================== ESTILOS ====================
-            if enabled:
-                if text == "Iniciar\nTratamiento":
-                    if phase == TreatmentPhase.RUNNING:
-                        btn.setStyleSheet(self.window.BTN_ACTIVE_STYLE)
-                    elif phase == TreatmentPhase.PAUSED:
-                        btn.setStyleSheet(self.window.BTN_ENABLED_START_TREATMENT_STYLE)
-                    else:
-                        btn.setStyleSheet(self.window.BTN_ENABLED_START_TREATMENT_STYLE)
-                elif text == "Finalizar\nTerapia":
-                    btn.setStyleSheet(self.window.BTN_ENABLED_END_THERAPY_STYLE)
-                elif text == current_nav_text:
-                    btn.setStyleSheet(self.window.BTN_ACTIVE_STYLE)
-                else:
-                    btn.setStyleSheet(self.window.BTN_ENABLED_DEFAULT_STYLE)
-            else:
-                btn.setStyleSheet(self.window.BTN_DISABLED_STYLE)
-
-        # Actualizar texto del botón principal
-        self.window._update_buttons_state()
-
-        # Actualizar estado del label de tipo de tratamiento
-        self.window._update_treatment_mode_label_state()
-
-    def _handle_disconnected_state(self):
-        """Estado sin conexión"""
-        for text, btn in self.window.navigation_buttons.items():
-            if text == "Servicio":
-                btn.setEnabled(True)
-                btn.setStyleSheet(self.window.BTN_ENABLED_DEFAULT_STYLE)
-            else:
-                btn.setEnabled(False)
-                btn.setStyleSheet(self.window.BTN_DISABLED_STYLE)
-
     def _update_buttons_state(self):
-        phase = self.window.state.current_phase
-        btn = self.window.navigation_buttons.get("Iniciar\nTratamiento")
-        if not btn:
-            return
-
-        if phase == TreatmentPhase.RUNNING:
-            btn.setText("Tratamiento\nActivo")
-            btn.setEnabled(False)
-        elif phase == TreatmentPhase.PAUSED:
-            btn.setText("Reanudar\nTratamiento")
-            btn.setEnabled(self.window._can_start_treatment())
-        elif phase == TreatmentPhase.READY:
-            btn.setText("Iniciar\nTratamiento")
-            btn.setEnabled(self.window._can_start_treatment())
-        else:
-            btn.setText("Iniciar\nTratamiento")
-            btn.setEnabled(False)
+        return
 
     def _set_button_style(self, button: QPushButton, style_type: str):
         """Aplica estilos predefinidos a los botones"""
@@ -681,7 +461,7 @@ class MainShell:
         success = self.window.treatment_controller.end_therapy()
         if success:
             self.window._update_therapy_time_displays()
-            self.window._refresh_navigation_bar()
+            self.window._update_treatment_mode_label_state()
             self.window._reset_filter_fill_flags()
 
     def update_date_time(self):
@@ -989,8 +769,10 @@ class MainShell:
         self.window.screen_stack.setPalette(stack_palette)
         self.window._main_screen = MainScreen()
         self.window._main_screen.service_access_granted.connect(self.window.show_options_screen)
+        self.window._main_screen.dialysis_requested.connect(self.window.show_dialysis_screen)
+        self.window._main_screen.shutdown_requested.connect(self.window._show_exit_confirmation)
         self.window.screen_stack.addWidget(self.window._main_screen)
-        self.window.main_layout.addWidget(self.window.screen_stack, 1, 1, 1, 4)
+        self.window.main_layout.addWidget(self.window.screen_stack, 1, 1, 2, 4)
         # ==============================================2===========================================
         # ============================ Header (1920 × 177) ========================================
         # ==========================================================================================
@@ -1006,7 +788,7 @@ class MainShell:
         # logo 1
         logo1 = LogoButton(
             icon_path=resource_path("resources/images/logo_ciateq__.png"),
-            close_callback=self.window._show_exit_confirmation,
+            home_callback=self.window.show_home_screen,
             screen_stack=self.window.screen_stack,
             parent=self.window,
         )
@@ -1103,46 +885,7 @@ class MainShell:
 
         self.window._get_side_indicators().setup_ui()
 
-        # ── Bottom navigation bar ────────────────────────
-        self.window.nav_bar = QWidget()
-        self.window.nav_bar.setFixedSize(1560, 150)
-        self.window.nav_bar.setStyleSheet("background: #FCFCFC;")
-
-        nav_layout = QHBoxLayout(self.window.nav_bar)
-        nav_layout.setContentsMargins(40, 20, 40, 20)
-        nav_layout.setSpacing(10)
-
-        # Contenedor central para mantener los botones centrados
-        central_nav_widget = QWidget()
-        central_nav_layout = QHBoxLayout(central_nav_widget)
-        central_nav_layout.setContentsMargins(0, 0, 0, 0)
-        central_nav_layout.setSpacing(10)
-
-        self.window.navigation_buttons = {}
-
-        nav_items = [
-            ("Inicio", "#06298a", self.window.show_home_screen),
-            ("Resumen\nTerapia", "#06298a", self.window.show_dialysis_screen),
-            ("Iniciar\nTratamiento", "#39ec21", self.window.start_treatment),
-            ("Finalizar\nTerapia", "#DD2911", self.window._confirm_end_therapy),
-            ("Historial", "#06298a", self.window.show_history_screen),
-        ]
-
-        for text, color, callback in nav_items:
-            btn = QPushButton(text)
-            btn.setFixedSize(173, 110)
-            btn.clicked.connect(callback)
-            central_nav_layout.addWidget(btn)
-            self.window.navigation_buttons[text] = btn
-
-        # Agregar stretches a los lados para centrar el contenedor
-        nav_layout.addStretch()
-        nav_layout.addWidget(central_nav_widget)
-        nav_layout.addStretch()
-
-        self.window.main_layout.addWidget(self.window.nav_bar, 2, 1, 1, 4)
-
-        # Pie de página de una sola línea debajo de la barra de navegación
+        # Pie de página de una sola línea debajo del contenido central
         self.window.footer_bar = QFrame()
         self.window.footer_bar.setObjectName("main_footer_bar")
         self.window.footer_bar.setFixedHeight(38)
@@ -1170,7 +913,6 @@ class MainShell:
         self.window.screen_stack.setCurrentIndex(self.window.INDEX_HOME)
         self.window.right_content.hide()
         self.window.left_content.hide()
-        self.window._highlight_active_nav_button("Inicio")
 
     def show_dialysis_screen(self):
         state = getattr(self.window, "state", None)
@@ -1181,9 +923,6 @@ class MainShell:
             self.window.dialysis_screen.update_values(self.window.current_values)
         self.window.left_content.show()
         self.window.right_content.show()
-        self.window.navigation_buttons["Inicio"].setEnabled(True)
-        self.window.navigation_buttons["Inicio"].setStyleSheet(self.window.BTN_ENABLED_DEFAULT_STYLE)  # NUEVO: usa el estilo de clase
-        self.window._highlight_active_nav_button("Resumen\nTerapia")
 
     def show_cleaning_screen(self):
         self.window.screen_stack.setCurrentWidget(self.window.cleaning_screen)
@@ -1193,9 +932,6 @@ class MainShell:
             self.window.cleaning_screen.reset_cleaning_mode_selection(reset_display=True)
         self.window.left_content.show()
         self.window.right_content.show()
-        for btn in self.window.navigation_buttons.values():
-            if btn.isEnabled():
-                btn.setStyleSheet(self.window.BTN_ENABLED_DEFAULT_STYLE)
 
     def show_options_screen(self):
         state = getattr(self.window, "state", None)
@@ -1204,13 +940,11 @@ class MainShell:
         self.window.screen_stack.setCurrentWidget(self.window.options_screen)
         self.window.left_content.show()
         self.window.right_content.show()
-        self.window._highlight_active_nav_button("Servicio")
 
     def show_theme_config_screen(self):
         self.window.screen_stack.setCurrentWidget(self.window.theme_config_screen)
         self.window.left_content.show()
         self.window.right_content.show()
-        self.window._highlight_active_nav_button("Servicio")
 
     def show_alarms_screen(self):
         current = self.window.screen_stack.currentWidget()
@@ -1221,9 +955,6 @@ class MainShell:
         self.window.screen_stack.setCurrentWidget(self.window.alarms_screen)
         self.window.left_content.show()
         self.window.right_content.show()
-        for btn in self.window.navigation_buttons.values():
-            if btn.isEnabled():
-                btn.setStyleSheet(self.window.BTN_ENABLED_DEFAULT_STYLE)
 
     def return_from_alarms_screen(self):
         origin = getattr(self, "_alarms_origin_screen", None)
@@ -1239,13 +970,6 @@ class MainShell:
         self.window.screen_stack.setCurrentWidget(origin)
         self.window.left_content.show()
         self.window.right_content.show()
-        nav_text = self.window._get_current_screen_nav_text()
-        if nav_text:
-            self.window._highlight_active_nav_button(nav_text)
-        else:
-            for btn in self.window.navigation_buttons.values():
-                if btn.isEnabled():
-                    btn.setStyleSheet(self.window.BTN_ENABLED_DEFAULT_STYLE)
 
     def show_manual_mode_screen(self):
         self.window.screen_stack.setCurrentWidget(self.window.manual_mode_screen)
@@ -1253,7 +977,6 @@ class MainShell:
             self.window.manual_mode_screen.update_values(self.window.current_values)
         self.window.left_content.show()
         self.window.right_content.show()
-        self.window._highlight_active_nav_button("Servicio")
 
     def show_test_panel_screen(self):
         self.window.screen_stack.setCurrentWidget(self.window.test_panel_screen)
@@ -1261,7 +984,6 @@ class MainShell:
             self.window.test_panel_screen.update_values(self.window.current_values)
         self.window.left_content.show()
         self.window.right_content.show()
-        self.window._highlight_active_nav_button("Servicio")
 
     def show_calibration_screen(self):
         self.window.screen_stack.setCurrentWidget(self.window.calibration_screen)
@@ -1269,19 +991,16 @@ class MainShell:
             self.window.calibration_screen.update_values(self.window.current_values)
         self.window.left_content.show()
         self.window.right_content.show()
-        self.window._highlight_active_nav_button("Servicio")
 
     def show_network_config_screen(self):
         self.window.screen_stack.setCurrentWidget(self.window.network_config_screen)
         self.window.left_content.show()
         self.window.right_content.show()
-        self.window._highlight_active_nav_button("Servicio")
 
     def show_real_time_var_screen(self):
         self.window.screen_stack.setCurrentWidget(self.window.real_time_var)
         self.window.left_content.show()
         self.window.right_content.show()
-        self.window._highlight_active_nav_button("Servicio")
 
     def show_patient_config_screen(self):
         self.window.screen_stack.setCurrentWidget(self.window.patient_config_screen)
@@ -1289,7 +1008,6 @@ class MainShell:
             self.window.patient_config_screen.update_values(self.window.current_values)
         self.window.left_content.show()
         self.window.right_content.show()
-        self.window._highlight_active_nav_button("Resumen\nTerapia")
 
     def show_therapy_config_screen(self):
         self.window.screen_stack.setCurrentWidget(self.window.therapy_config_screen)
@@ -1297,7 +1015,6 @@ class MainShell:
             self.window.therapy_config_screen.update_values(self.window.current_values)
         self.window.left_content.show()
         self.window.right_content.show()
-        self.window._highlight_active_nav_button("Resumen\nTerapia")
 
     def show_conductivity_profile_screen(self):
         can_open, msg = self.window.can_configure_conductivity_profile()
@@ -1312,7 +1029,6 @@ class MainShell:
             self.window.conductivity_profile_screen.refresh_from_parent()
         self.window.left_content.show()
         self.window.right_content.show()
-        self.window._highlight_active_nav_button("Resumen\nTerapia")
 
     def show_uf_profile_screen(self):
         can_open, msg = self.window.can_configure_uf_profile()
@@ -1327,7 +1043,6 @@ class MainShell:
             self.window.uf_profile_screen.refresh_from_parent()
         self.window.left_content.show()
         self.window.right_content.show()
-        self.window._highlight_active_nav_button("Resumen\nTerapia")
 
     def show_heparin_config_screen(self):
         self.window.screen_stack.setCurrentWidget(self.window.heparin_config_screen)
@@ -1335,13 +1050,11 @@ class MainShell:
             self.window.heparin_config_screen.update_values(self.window.current_values)
         self.window.left_content.show()
         self.window.right_content.show()
-        self.window._highlight_active_nav_button("Resumen\nTerapia")
 
     def show_config_comm_screen(self):
         self.window.screen_stack.setCurrentWidget(self.window.comm_port_screen)
         self.window.left_content.show()
         self.window.right_content.show()
-        self.window._highlight_active_nav_button("Servicio")
 
     def show_maintenance_screen(self):
         """Muestra la pantalla de mantenimiento y actualiza inmediatamente los valores"""
@@ -1350,22 +1063,17 @@ class MainShell:
         self.window.right_content.show()
         # self._update_maintenance_screen_immediately()
         self.window.timer_manager._update_maintenance_screen()
-        self.window._highlight_active_nav_button("Servicio")
 
     def show_alarm_config_limits_screen(self):
         self.window.screen_stack.setCurrentWidget(self.window.alarm_config_limits_screen)
         self.window.alarm_config_limits_screen.refresh_ui()
         self.window.left_content.show()
         self.window.right_content.show()
-        for btn in self.window.navigation_buttons.values():
-            if btn.isEnabled():
-                btn.setStyleSheet(self.window.BTN_ENABLED_DEFAULT_STYLE)
 
     def show_alarm_service_screen_config(self):
         self.window.screen_stack.setCurrentWidget(self.window.alarm_service_screen_config)
         self.window.left_content.show()
         self.window.right_content.show()
-        self.window._highlight_active_nav_button("Servicio")
 
     def show_cleanning_config_screen(self):
         self.window.screen_stack.setCurrentWidget(self.window._cleanning_config_screen)
@@ -1373,14 +1081,12 @@ class MainShell:
         self.window.right_content.show()
         if hasattr(self.window._cleanning_config_screen, '_load_config_for_display'):
             self.window._cleanning_config_screen._load_config_for_display()
-            self.window._highlight_active_nav_button("Servicio")
 
     def show_history_screen(self):
         self.window.screen_stack.setCurrentWidget(self.window.history_screen)
         self.window.history_screen.refresh_data()
         self.window.left_content.show()
         self.window.right_content.show()
-        self.window._highlight_active_nav_button("Historial")
 
     def show_ktv_screen(self):
         self.window.screen_stack.setCurrentWidget(self.window.KTVScreen)
@@ -1390,7 +1096,6 @@ class MainShell:
         self.window.KTVScreen.update_patient_data(self.window.current_values)  # Función auxiliar para datos del paciente
         self.window.left_content.show()
         self.window.right_content.show()
-        self.window._highlight_active_nav_button("Resumen\nTerapia")
 
     def show_nibp_screen(self):
         # TEMPORAL: acceso desde el card de signos vitales de dialysis_screen.
@@ -1399,7 +1104,6 @@ class MainShell:
         self.window.screen_stack.setCurrentWidget(self.window.nibp_screen)
         self.window.left_content.show()
         self.window.right_content.show()
-        self.window._highlight_active_nav_button("Resumen\nTerapia")
 
     def show_nibp_history_screen(self):
         """Muestra la pantalla de Tomas del historial de presión arterial (sin borrar el historial)."""
@@ -1410,7 +1114,6 @@ class MainShell:
         self.window.screen_stack.setCurrentWidget(self.window.nibp_history_screen)
         self.window.left_content.show()
         self.window.right_content.show()
-        self.window._highlight_active_nav_button("Resumen\nTerapia")
 
     def show_nibp_chart_screen(self):
         """Muestra la pantalla de Gráfica de presión arterial (sin borrar el historial)."""
@@ -1421,7 +1124,6 @@ class MainShell:
         self.window.screen_stack.setCurrentWidget(self.window.nibp_chart_screen)
         self.window.left_content.show()
         self.window.right_content.show()
-        self.window._highlight_active_nav_button("Resumen\nTerapia")
 
     def show_nibp_limits_screen(self):
         """Muestra la pantalla de Límites de presión arterial."""
@@ -1429,7 +1131,6 @@ class MainShell:
         self.window.screen_stack.setCurrentWidget(self.window.nibp_limits_screen)
         self.window.left_content.show()
         self.window.right_content.show()
-        self.window._highlight_active_nav_button("Resumen\nTerapia")
 
     def build_screens(self):
         # ====================== PANTALLAS ======================

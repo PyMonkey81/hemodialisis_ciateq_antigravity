@@ -67,7 +67,7 @@ from PySide6.QtGui import QPixmap, QColor, QImage
 from connection.mega_conductivity_sensor import MegaConductivitySensor
 from core.alarms import AlarmSystem
 from core.alarm_config_manager import AlarmConfigManager
-from core.state_manager import AppStateManager, TreatmentPhase
+from core.state_manager import AppStateManager, GemmaState, TreatmentPhase
 from core.timer_manager import TimerManager
 from core.treatment_controller import TreatmentController
 from core.hardware_state_mapper import HardwareStateMapper
@@ -207,22 +207,21 @@ def resource_path(relative_path):
 
 
 class LogoButton(QPushButton):
-    """Botón plano para logo CIATEQ que maneja toque corto (salida) y largo (sin acción).
-    Solo abre diálogo de salida si está en pantalla de inicio (INDEX_HOME)."""
-    
-    def __init__(self, icon_path: str, close_callback=None, screen_stack=None, parent=None):
+    """Botón plano para logo CIATEQ que vuelve a Inicio solo desde dialysis_screen según primingProcessStatus y treatmentModeSelection."""
+
+    _BLOCKED_STATUSES = frozenset({9, 12, 14})
+    _BLOCKED_CLEANING_STATUSES = frozenset({2, 3, 4, 5, 6})
+
+    def __init__(self, icon_path: str, home_callback=None, screen_stack=None, parent=None):
         super().__init__(parent)
-        self.close_callback = close_callback
+        self._main_window = parent
+        self.home_callback = home_callback
         self.screen_stack = screen_stack
-        self.press_time = None
-        self.long_press_threshold = 800  # ms
-        self.long_press_timer = QTimer()
-        self.long_press_timer.setSingleShot(True)
-        self.long_press_timer.timeout.connect(self._handle_long_press)
         
         # Configurar botón plano
         self.setFlat(True)
         self.setFocusPolicy(Qt.NoFocus)
+        self.setCursor(Qt.PointingHandCursor)
         self.setStyleSheet("border: none; padding: 0px;")
         
         # Cargar icono
@@ -230,33 +229,29 @@ class LogoButton(QPushButton):
         self.setIcon(pixmap)
         self.setIconSize(pixmap.size())
         self.setFixedSize(180, 120)
+        self.clicked.connect(self._handle_short_press)
     
-    def mousePressEvent(self, event):
-        """Registrar inicio del toque."""
-        super().mousePressEvent(event)
-        self.press_time = time.time()
-        self.long_press_timer.start(self.long_press_threshold)
-    
-    def mouseReleaseEvent(self, event):
-        """Diferenciar entre toque corto y largo."""
-        self.long_press_timer.stop()
-        if self.press_time is not None:
-            elapsed = (time.time() - self.press_time) * 1000
-            if elapsed < self.long_press_threshold:
-                # Toque corto: abrir diálogo de salida solo si está en pantalla de inicio
-                self._handle_short_press()
-        super().mouseReleaseEvent(event)
-    
-    def _handle_short_press(self):
-        """Toque corto: abrir diálogo de confirmación para salir si está en INDEX_HOME."""
-        # Solo actuar si estamos en la pantalla de inicio (INDEX_HOME = 0)
-        if self.screen_stack and self.screen_stack.currentIndex() == 0:
-            if self.close_callback:
-                self.close_callback()
-    
-    def _handle_long_press(self):
-        """Toque largo: no hacer nada (sin dibujar recuadro ni seleccionar)."""
-        pass
+    def _handle_short_press(self, _checked: bool = False):
+        """Toque en el logo: volver a Inicio solo desde dialysis_screen si no está en terapia en curso/degradada ni limpieza."""
+        win = self._main_window or self.window()
+        dialysis_screen = getattr(win, "dialysis_screen", None)
+        current_widget = self.screen_stack.currentWidget() if self.screen_stack else None
+        logger.info(
+            "[LOGO] Click detectado: current=%s, dialysis=%s",
+            type(current_widget).__name__ if current_widget is not None else None,
+            type(dialysis_screen).__name__ if dialysis_screen is not None else None,
+        )
+        if not self.screen_stack or dialysis_screen is None or current_widget is not dialysis_screen:
+            return
+        current_values = getattr(win, "current_values", None) or {}
+        status = int(current_values.get("primingProcessStatus") or 1)
+        mode = int(current_values.get("treatmentModeSelection") or 0)
+        if status in self._BLOCKED_STATUSES or (mode == 3 and status in self._BLOCKED_CLEANING_STATUSES):
+            logger.info("[LOGO] Regreso a Inicio bloqueado (status=%s, mode=%s)", status, mode)
+            return
+        logger.info("[LOGO] Regresando a Inicio desde dialysis_screen (status=%s, mode=%s)", status, mode)
+        if self.home_callback:
+            self.home_callback()
 
 
 class ClickableTreatmentLabel(QLabel):
@@ -787,22 +782,6 @@ class HemodialysisHMI(QMainWindow):
 
     def _update_treatment_mode_label_state(self):
         return self._get_main_shell()._update_treatment_mode_label_state()
-
-    def _get_current_screen_nav_text(self) -> str:
-        """Devuelve el texto del botón de navegación correspondiente a la pantalla actual."""
-        return self._get_main_shell()._get_current_screen_nav_text()
-
-    def _highlight_active_nav_button(self, active_button_text: str):
-        """Resalta el botón activo y restaura el resto."""
-        return self._get_main_shell()._highlight_active_nav_button(active_button_text)
-
-    def _refresh_navigation_bar(self):
-        """Lógica centralizada y clara según especificación del usuario"""
-        return self._get_main_shell()._refresh_navigation_bar()
-
-    def _handle_disconnected_state(self):
-        """Estado sin conexión"""
-        return self._get_main_shell()._handle_disconnected_state()
 
     def _update_buttons_state(self):
         return self._get_main_shell()._update_buttons_state()

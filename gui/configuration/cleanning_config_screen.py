@@ -173,10 +173,20 @@ class CleanningConfigScreen(QWidget):
         main_layout.addStretch(1)
 
         # === Botón Guardar ===
+        actions_row = QHBoxLayout()
+        actions_row.setSpacing(16)
         self.save_button = QPushButton("Guardar Configuración")
         self.save_button.setStyleSheet("QPushButton { background: #06298a; color: #ffffff; font-size: 24px; padding: 15px; border-radius: 8px; font-weight: bold; }")
         self.save_button.clicked.connect(self.save_configuration)
-        main_layout.addWidget(self.save_button)
+
+        self.btn_close = QPushButton("Cerrar")
+        self.btn_close.setStyleSheet("QPushButton { background: #64748b; color: #ffffff; font-size: 24px; padding: 15px 28px; border-radius: 8px; font-weight: bold; }")
+        if self.parent_window and hasattr(self.parent_window, "show_options_screen"):
+            self.btn_close.clicked.connect(self.parent_window.show_options_screen)
+
+        actions_row.addWidget(self.save_button, 1)
+        actions_row.addWidget(self.btn_close)
+        main_layout.addLayout(actions_row)
 
         self.setLayout(main_layout)
 

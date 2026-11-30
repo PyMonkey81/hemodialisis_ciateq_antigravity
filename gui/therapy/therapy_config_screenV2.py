@@ -185,6 +185,22 @@ class TherapyConfigScreen(QWidget):
         filter_layout.addLayout(btn_layout2)
         filter_layout.addStretch(1)
 
+        nav_row = QHBoxLayout()
+        nav_row.setSpacing(15)
+        self.btn_history = QPushButton("Historial")
+        self.btn_history.setFixedHeight(56)
+        if self.parent_window and hasattr(self.parent_window, "show_history_screen"):
+            self.btn_history.clicked.connect(self.parent_window.show_history_screen)
+
+        self.btn_close = QPushButton("Cerrar")
+        self.btn_close.setFixedHeight(56)
+        if self.parent_window and hasattr(self.parent_window, "show_dialysis_screen"):
+            self.btn_close.clicked.connect(self.parent_window.show_dialysis_screen)
+
+        nav_row.addWidget(self.btn_history)
+        nav_row.addWidget(self.btn_close)
+        filter_layout.addLayout(nav_row)
+
         main_layout.addWidget(filter_card, 1, 0)
 
         # ===================== CARD GRANDE: PARÁMETROS =====================
@@ -373,6 +389,10 @@ class TherapyConfigScreen(QWidget):
             self.btn_start_blood_pump.setStyleSheet(self.style_enabled)
         if hasattr(self, "btn_stop_blood_pump"):
             self.btn_stop_blood_pump.setStyleSheet(self.style_stop_enabled)
+        if hasattr(self, "btn_history"):
+            self.btn_history.setStyleSheet(self.profile_btn_style)
+        if hasattr(self, "btn_close"):
+            self.btn_close.setStyleSheet(self.profile_btn_style)
 
         self._refresh_conductivity_profile_button()
         self._refresh_uf_profile_button()

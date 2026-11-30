@@ -40,7 +40,7 @@ def sync_state_with_hardware(window):
                     window.current_process_status.setText(display_text)
                 if hasattr(window, "screen_state_manager") and window.screen_state_manager is not None:
                     window.screen_state_manager.update_all_screens(target_phase)
-                window._refresh_navigation_bar()
+                window._update_treatment_mode_label_state()
                 return
             if target_phase == TreatmentPhase.IDLE and status_code not in (1, 16):
                 window.state.set_gemma_state(
@@ -66,7 +66,7 @@ def sync_state_with_hardware(window):
                 window.current_process_status.setText(mapper.get_display_text(status_code, treatment_mode))
             if hasattr(window, "screen_state_manager") and window.screen_state_manager is not None:
                 window.screen_state_manager.update_all_screens(TreatmentPhase.CLEANING)
-            window._refresh_navigation_bar()
+            window._update_treatment_mode_label_state()
             return
         elif target_phase == TreatmentPhase.IDLE and status_code not in (1, 16):
             window.state.set_phase(TreatmentPhase.IDLE, "Sincronización inicial - Sin actividad")
@@ -86,7 +86,7 @@ def sync_state_with_hardware(window):
                 window.state.set_phase(TreatmentPhase.CLEANING, reason)
             if hasattr(window, "screen_state_manager") and window.screen_state_manager is not None:
                 window.screen_state_manager.update_all_screens(TreatmentPhase.CLEANING)
-            window._refresh_navigation_bar()
+            window._update_treatment_mode_label_state()
         elif status_code in [2, 3, 4, 5]:
             if use_gemma:
                 window.state.set_gemma_state(GemmaState.F3, reason=reason, phase_override=TreatmentPhase.PREPARING)

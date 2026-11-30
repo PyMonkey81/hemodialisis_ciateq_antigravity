@@ -222,6 +222,15 @@ class HeparinConfigScreen(QWidget):
         # ← ESTO ES LO QUE ARREGLA QUE TODO SUBA ARRIBA
         heparin_layout.addStretch(1)
 
+        close_row = QHBoxLayout()
+        close_row.addStretch(1)
+        self.btn_close = QPushButton("Cerrar")
+        self.btn_close.setFixedSize(180, 56)
+        if self.parent_window and hasattr(self.parent_window, "show_dialysis_screen"):
+            self.btn_close.clicked.connect(self.parent_window.show_dialysis_screen)
+        close_row.addWidget(self.btn_close)
+        heparin_layout.addLayout(close_row)
+
         layout.addWidget(heparin_card, 0, 1, 2, 1)
 
         # Distribución del grid principal

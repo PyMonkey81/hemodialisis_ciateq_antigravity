@@ -31,6 +31,7 @@ class CommPortScreen(QWidget):
 
     def __init__(self, parent=None):
         super().__init__(parent)
+        self.parent_window = parent
         self._signal_block_depth = 0
         self.all_ports = self._get_filtered_ports()
         self._loaded_settings = self._load_settings()
@@ -354,8 +355,14 @@ class CommPortScreen(QWidget):
         self.btn_refresh.setStyleSheet(btn_style)
         self.btn_refresh.clicked.connect(self.refresh_ports)
 
+        self.btn_close = QPushButton("Cerrar")
+        self.btn_close.setStyleSheet(btn_style)
+        if self.parent_window and hasattr(self.parent_window, "show_options_screen"):
+            self.btn_close.clicked.connect(self.parent_window.show_options_screen)
+
         buttons_layout.addWidget(self.btn_apply)
         buttons_layout.addWidget(self.btn_refresh)
+        buttons_layout.addWidget(self.btn_close)
         layout.addLayout(buttons_layout, 4, 1, 1, 1)
         # layout.addStretch()
 

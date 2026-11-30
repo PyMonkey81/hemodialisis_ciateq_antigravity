@@ -89,6 +89,7 @@ class RealTimeVariablesMonitor(QWidget):
         self.setStyleSheet("background: #f8fafc; font-family: 'Segoe UI';")
 
         # References
+        self.parent_window = parent
         self.current_values = values_dict if values_dict is not None else {}
         self.alarm_system = alarm_system
 
@@ -138,6 +139,15 @@ class RealTimeVariablesMonitor(QWidget):
         header.setSectionResizeMode(3, QHeaderView.ResizeToContents)  # Tag
 
         layout.addWidget(self.table)
+
+        close_row = QHBoxLayout()
+        close_row.addStretch()
+        self.btn_close = QPushButton("Cerrar")
+        self.btn_close.setFixedSize(180, 52)
+        if self.parent_window and hasattr(self.parent_window, "show_options_screen"):
+            self.btn_close.clicked.connect(self.parent_window.show_options_screen)
+        close_row.addWidget(self.btn_close)
+        layout.addLayout(close_row)
 
         
         self.cell_references = {}

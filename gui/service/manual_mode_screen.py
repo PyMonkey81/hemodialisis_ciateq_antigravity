@@ -899,6 +899,15 @@ class ManualModeScreen(QWidget):
         layout.setRowStretch(0, 1)
         layout.setRowStretch(1, 1)
 
+        close_row = QHBoxLayout()
+        close_row.addStretch()
+        self.btn_close = QPushButton("Cerrar")
+        self.btn_close.setFixedSize(180, 52)
+        if self.parent_window and hasattr(self.parent_window, "show_options_screen"):
+            self.btn_close.clicked.connect(self.parent_window.show_options_screen)
+        close_row.addWidget(self.btn_close)
+        layout.addLayout(close_row, 2, 0, 1, 3)
+
     # ────────────────────────────────────────────────
     # Métodos Lógicos
     # ────────────────────────────────────────────────

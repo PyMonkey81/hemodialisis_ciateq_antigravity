@@ -68,7 +68,7 @@ pantalla pueda refrescar sus displays y gráficas.
 
 
 from PySide6.QtWidgets import (
-    QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QLabel, QSizePolicy, QFrame
+    QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QLabel, QPushButton, QSizePolicy, QFrame
 )
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QFont, QColor
@@ -346,6 +346,15 @@ class CalibrationScreen(QWidget):
         self.temp_card = QFrame()
         self.temp_card.setObjectName("card")
         main_layout.addWidget(self.temp_card, 1)
+
+        close_row = QHBoxLayout()
+        close_row.addStretch()
+        self.btn_close = QPushButton("Cerrar")
+        self.btn_close.setFixedSize(180, 48)
+        if self.parent_window and hasattr(self.parent_window, "show_options_screen"):
+            self.btn_close.clicked.connect(self.parent_window.show_options_screen)
+        close_row.addWidget(self.btn_close)
+        main_layout.addLayout(close_row)
 
         temp_layout = QVBoxLayout(self.temp_card)
         temp_layout.setContentsMargins(14, 8, 14, 8)
