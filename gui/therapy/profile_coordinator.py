@@ -100,6 +100,8 @@ class ProfileCoordinator:
 
         if hasattr(self.window.therapy_config_screen, "_refresh_conductivity_profile_button"):
             self.window.therapy_config_screen._refresh_conductivity_profile_button()
+        if hasattr(self.window, "dialysis_screen") and hasattr(self.window.dialysis_screen, "_refresh_conductivity_profile_button"):
+            self.window.dialysis_screen._refresh_conductivity_profile_button()
 
         self._apply_conductivity_profile_from_state(log_forced=True)
         return True
@@ -129,6 +131,8 @@ class ProfileCoordinator:
 
         if hasattr(self.window.therapy_config_screen, "_refresh_conductivity_profile_button"):
             self.window.therapy_config_screen._refresh_conductivity_profile_button()
+        if hasattr(self.window, "dialysis_screen") and hasattr(self.window.dialysis_screen, "_refresh_conductivity_profile_button"):
+            self.window.dialysis_screen._refresh_conductivity_profile_button()
 
         if show_message:
             self.window.show_info_message("Perfil de conductividad desactivado", 3500)
@@ -279,6 +283,8 @@ class ProfileCoordinator:
 
         if hasattr(self.window.therapy_config_screen, "_refresh_uf_profile_button"):
             self.window.therapy_config_screen._refresh_uf_profile_button()
+        if hasattr(self.window, "dialysis_screen") and hasattr(self.window.dialysis_screen, "_refresh_uf_profile_button"):
+            self.window.dialysis_screen._refresh_uf_profile_button()
 
         self._apply_uf_profile_from_state(log_forced=True)
         return True
@@ -308,6 +314,8 @@ class ProfileCoordinator:
 
         if hasattr(self.window.therapy_config_screen, "_refresh_uf_profile_button"):
             self.window.therapy_config_screen._refresh_uf_profile_button()
+        if hasattr(self.window, "dialysis_screen") and hasattr(self.window.dialysis_screen, "_refresh_uf_profile_button"):
+            self.window.dialysis_screen._refresh_uf_profile_button()
 
         if show_message:
             self.window.show_info_message("Perfil de UF desactivado", 3500)

@@ -8,7 +8,7 @@ Pantalla clínica de configuración y lectura del baumanómetro PAR NIBP2020 UP.
 
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QFrame, QLabel,
-    QComboBox, QCheckBox, QPushButton, QSizePolicy
+    QComboBox, QCheckBox, QPushButton, QSizePolicy, QSpacerItem
 )
 from PySide6.QtCore import Qt, Signal, QTimer
 import json
@@ -21,6 +21,7 @@ from utilities.platform_runtime import get_runtime_config_path, safe_json_load
 logger = logging.getLogger(__name__)
 
 NIBP_CONFIG_FILE = get_runtime_config_path("nibp_config.json")
+DEVICES_CONFIG_FILE = get_runtime_config_path("devices_config.json")
 NIBP_DEFAULT_CONFIG = {
     "enabled": False,
     "port": "Auto",
@@ -74,6 +75,7 @@ class NibpConfigScreen(QWidget):
 
         self.setup_ui()
         self._apply_config_to_ui()
+        self._load_devices_config_and_sync()
         try:
             ThemeManager.instance().theme_changed.connect(self._on_theme_changed)
         except Exception:
@@ -114,9 +116,13 @@ class NibpConfigScreen(QWidget):
         main_layout.setSpacing(10)
 
         header_layout = QHBoxLayout()
-        self.lbl_main_title = QLabel("Baumanómetro PAR NIBP2020 UP")
+        self.lbl_main_title = QLabel("Configuración de dispositivos")
         header_layout.addWidget(self.lbl_main_title)
         header_layout.addStretch()
+
+        self.btn_apply_all = QPushButton("Aplicar cambios")
+        self.btn_apply_all.clicked.connect(self._on_apply_clicked)
+        header_layout.addWidget(self.btn_apply_all)
 
         self.btn_close = QPushButton("Cerrar")
         self.btn_close.clicked.connect(self._on_close_clicked)
@@ -124,41 +130,43 @@ class NibpConfigScreen(QWidget):
         main_layout.addLayout(header_layout)
 
         grid = QGridLayout()
-        grid.setSpacing(16)
+        grid.setSpacing(14)
         grid.setContentsMargins(7, 7, 7, 7)
 
         self._card_titles = []
         self._value_labels = []
         self._hint_labels = []
 
-        # ─── CARD 1: MÉTODO ───────────────────────────────────────────────
-        method_card, method_layout = self._make_card("Método", _CARD_ROW0_MIN_HEIGHT)
+        # ─── CELDA (0,0): BAUMANÓMETRO (1/4 de pantalla) ──────────────────
+        nibp_card, nibp_layout = self._make_card("Baumanómetro", 220, fixed_width=False)
 
+        top_combos_row = QHBoxLayout()
+        top_combos_row.setSpacing(12)
+
+        method_col = QVBoxLayout()
+        method_col.setSpacing(4)
+        self.lbl_method = QLabel("Método:")
         self.cmb_method = QComboBox()
         for code, label in METHOD_LABELS.items():
             self.cmb_method.addItem(label, code)
-        method_layout.addWidget(self.cmb_method)
-        method_layout.addStretch()
+        method_col.addWidget(self.lbl_method)
+        method_col.addWidget(self.cmb_method)
 
-        grid.addWidget(method_card, 0, 0, 1, 1)
-
-        # ─── CARD 2: PRESIÓN DE ARRANQUE ──────────────────────────────────
-        pressure_card, pressure_layout = self._make_card("Presión de arranque", _CARD_ROW0_MIN_HEIGHT)
-
+        pressure_col = QVBoxLayout()
+        pressure_col.setSpacing(4)
+        self.lbl_start_pressure = QLabel("Presión de arranque:")
         self.cmb_start_pressure = QComboBox()
         for pressure in START_PRESSURE_OPTIONS_MMHG:
             self.cmb_start_pressure.addItem(f"{pressure} mmHg", pressure)
-        pressure_layout.addWidget(self.cmb_start_pressure)
-        pressure_layout.addStretch()
+        pressure_col.addWidget(self.lbl_start_pressure)
+        pressure_col.addWidget(self.cmb_start_pressure)
 
-        grid.addWidget(pressure_card, 0, 1, 1, 1)
-
-        # ─── CARD 3: AUTOMÁTICA (solo persistir)
-        # ESTA CONFIGURACION APLICA PARA MEDICION DE PRESIÓN ARTERIAL AUTOMÁTICA DURANTE LA TERAPIA Y MEDICION SPo2 AUTOMÁTICA
-        auto_card, auto_layout = self._make_card("Configuración", _CARD_ROW0_MIN_HEIGHT)
+        top_combos_row.addLayout(method_col, 1)
+        top_combos_row.addLayout(pressure_col, 1)
+        nibp_layout.addLayout(top_combos_row)
 
         self.chk_auto = QCheckBox("Medición automática durante la terapia")
-        auto_layout.addWidget(self.chk_auto)
+        nibp_layout.addWidget(self.chk_auto)
 
         interval_row = QHBoxLayout()
         interval_row.setSpacing(10)
@@ -169,63 +177,82 @@ class NibpConfigScreen(QWidget):
         interval_row.addWidget(self.lbl_interval)
         interval_row.addWidget(self.cmb_interval)
         interval_row.addStretch()
-        auto_layout.addLayout(interval_row)
+        nibp_layout.addLayout(interval_row)
 
         auto_hint = QLabel("Se activará cuando la terapia esté en RUNNING.")
         auto_hint.setWordWrap(True)
         self._hint_labels.append(auto_hint)
-        auto_layout.addWidget(auto_hint)
-        auto_layout.addStretch()
+        nibp_layout.addWidget(auto_hint)
 
-        grid.addWidget(auto_card, 0, 2, 1, 1)
-
-        # ─── CARD 4: SPo2 (solo checkbox + lectura, sin botones) ──────────
-        spo2_card, spo2_layout = self._make_card("SpO2", _CARD_ROW1_MIN_HEIGHT)
-
+        spo2_row = QHBoxLayout()
+        spo2_row.setSpacing(12)
         self.chk_spo2 = QCheckBox("SpO2")
         self.chk_spo2.toggled.connect(self._on_chk_spo2_toggled)
-        spo2_layout.addWidget(self.chk_spo2)
-
         self.lbl_spo2_value = self._make_value_label("SpO2", "----")
-        self.lbl_spo2_value.setFixedWidth(150)
-        spo2_layout.addWidget(self.lbl_spo2_value)
-
         self.lbl_spo2_status = self._make_value_label("Estado SpO2", "-----".ljust(_SPO2_STATUS_WIDTH))
-        self.lbl_spo2_status.setFixedWidth(320)
-        spo2_layout.addWidget(self.lbl_spo2_status)
-        spo2_layout.addStretch()
+        spo2_row.addWidget(self.chk_spo2)
+        spo2_row.addWidget(self.lbl_spo2_value)
+        spo2_row.addWidget(self.lbl_spo2_status, 1)
+        nibp_layout.addLayout(spo2_row)
 
-        grid.addWidget(spo2_card, 1, 0, 1, 1)
-
-        # ─── CARD 5: ACCIONES (Aplicar y Reset módulo) ────────────────────
-        actions_card, actions_layout = self._make_card("Acciones", _CARD_ROW1_MIN_HEIGHT, fixed_width=False)
-
-        buttons_grid = QGridLayout()
-        buttons_grid.setSpacing(10)
-        buttons_grid.setContentsMargins(0, 0, 0, 0)
-
-        self.btn_apply = QPushButton("Aplicar")
-        self.btn_apply.clicked.connect(self._on_apply_clicked)
-
-        self.btn_reset = QPushButton("Reset\n módulo")
+        buttons_row = QHBoxLayout()
+        buttons_row.setSpacing(12)
+        self.btn_reset = QPushButton("Reset módulo")
         self.btn_reset.clicked.connect(self._on_reset_clicked)
+        buttons_row.addWidget(self.btn_reset)
+        nibp_layout.addLayout(buttons_row)
 
-        buttons_grid.addWidget(self.btn_apply, 0, 0)
-        buttons_grid.addWidget(self.btn_reset, 0, 1)
+        grid.addWidget(nibp_card, 0, 0, 1, 1)
 
-        actions_layout.addLayout(buttons_grid)
-        actions_layout.addStretch()
+        # ─── CELDA (0,1): Kt/V (1/4 de pantalla) ──────────────────────────
+        ktv_card, ktv_layout = self._make_card("Kt/V", 220, fixed_width=False)
 
-        grid.addWidget(actions_card, 1, 1, 1, 2)
+        self.lbl_ktv_freq = QLabel("Frecuencia cálculo automático:")
+        ktv_layout.addWidget(self.lbl_ktv_freq)
 
-        grid.setRowStretch(0, 0)
-        grid.setRowStretch(1, 0)
-        grid.setRowStretch(2, 0)
+        self.cmb_ktv_freq = QComboBox()
+        self.cmb_ktv_freq.addItems(["15 minutos", "30 minutos", "Deshabilitado"])
+        ktv_layout.addWidget(self.cmb_ktv_freq)
+        ktv_layout.addStretch()
 
-        main_layout.addLayout(grid)
-        main_layout.addStretch()
+        grid.addWidget(ktv_card, 0, 1, 1, 1)
 
+        # ─── CELDAS (1,0) y (1,1): VACÍAS SIN FONDO PARA CUADRÍCULA 2×2 ───
+        grid.addItem(QSpacerItem(0, 0, QSizePolicy.Expanding, QSizePolicy.Expanding), 1, 0)
+        grid.addItem(QSpacerItem(0, 0, QSizePolicy.Expanding, QSizePolicy.Expanding), 1, 1)
+
+        grid.setColumnStretch(0, 1)
+        grid.setColumnStretch(1, 1)
+        grid.setRowStretch(0, 1)
+        grid.setRowStretch(1, 1)
+
+        main_layout.addLayout(grid, stretch=1)
+
+        self._sync_ktv_frequency_combo()
         self._apply_theme_styles()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self._sync_ktv_frequency_combo()
+
+    def _sync_ktv_frequency_combo(self):
+        cmb = getattr(self, "cmb_ktv_freq", None)
+        if cmb is None:
+            return
+        ktv_ctrl = getattr(self.parent_window, "ktv_controller", None)
+        freq = ktv_ctrl.get_automatic_frequency_minutes() if ktv_ctrl and hasattr(ktv_ctrl, "get_automatic_frequency_minutes") else 0
+        idx = 0 if freq == 15 else (1 if freq == 30 else 2)
+        cmb.blockSignals(True)
+        cmb.setCurrentIndex(idx)
+        cmb.blockSignals(False)
+
+    def _on_ktv_frequency_changed(self, _index: int):
+        text = self.cmb_ktv_freq.currentText()
+        freq_map = {"15 minutos": 15, "30 minutos": 30, "Deshabilitado": 0}
+        freq_min = freq_map.get(text, 0)
+        ktv_ctrl = getattr(self.parent_window, "ktv_controller", None)
+        if ktv_ctrl and hasattr(ktv_ctrl, "set_automatic_frequency"):
+            ktv_ctrl.set_automatic_frequency(freq_min)
 
     def _on_theme_changed(self, _theme_name: str):
         self._apply_theme_styles()
@@ -255,6 +282,18 @@ class NibpConfigScreen(QWidget):
         self.lbl_main_title.setStyleSheet(
             f"font-size: 28px; font-weight: bold; color: {text_primary}; background: transparent;"
         )
+        self.btn_apply_all.setStyleSheet(f"""
+            QPushButton {{
+                background-color: {btn_bg};
+                color: #ffffff;
+                font-size: 20px;
+                font-weight: bold;
+                padding: 10px 20px;
+                border-radius: 8px;
+                border: 1px solid {border};
+            }}
+            QPushButton:hover {{ background-color: {btn_hover}; }}
+        """)
         self.btn_close.setStyleSheet(f"""
             QPushButton {{
                 background-color: {t.get('btn_secondary_bg', '#64748b')};
@@ -286,7 +325,7 @@ class NibpConfigScreen(QWidget):
                 border: 1px solid {border};
             }}
         """
-        for cmb in (self.cmb_method, self.cmb_start_pressure, self.cmb_interval):
+        for cmb in (self.cmb_method, self.cmb_start_pressure, self.cmb_interval, self.cmb_ktv_freq):
             cmb.setStyleSheet(combo_style)
 
         chk_style = f"""
@@ -311,8 +350,7 @@ class NibpConfigScreen(QWidget):
             QPushButton:pressed {{ background-color: {accent}; }}
             QPushButton:disabled {{ background-color: {border}; color: {text_muted}; }}
         """
-        for btn in (self.btn_apply, self.btn_reset):
-            btn.setStyleSheet(btn_style)
+        self.btn_reset.setStyleSheet(btn_style)
 
         for title_lbl in self._card_titles:
             title_lbl.setStyleSheet(
@@ -323,7 +361,8 @@ class NibpConfigScreen(QWidget):
             val_lbl.setStyleSheet(f"font-size: 26px; font-weight: bold; color: {text_primary};")
         for h_lbl in self._hint_labels:
             h_lbl.setStyleSheet(f"font-size: 16px; color: {text_muted};")
-        self.lbl_interval.setStyleSheet(f"font-size: 22px; color: {text_primary};")
+        for cap_lbl in (self.lbl_method, self.lbl_start_pressure, self.lbl_interval, self.lbl_ktv_freq):
+            cap_lbl.setStyleSheet(f"font-size: 20px; color: {text_primary};")
 
     def _make_card(self, title_text: str, min_height: int, fixed_width: bool = True):
         """Card con patrón uniforme: título (con raya via QSS) + widgets añadidos directo al layout del card."""
@@ -371,26 +410,60 @@ class NibpConfigScreen(QWidget):
 
         self.chk_spo2.setChecked(bool(self._config.get("spo2_enabled", False)))
 
+    def _selected_ktv_frequency_minutes(self) -> int:
+        text = self.cmb_ktv_freq.currentText() if hasattr(self, "cmb_ktv_freq") else "Deshabilitado"
+        return {"15 minutos": 15, "30 minutos": 30, "Deshabilitado": 0}.get(text, 0)
+
+    def _load_devices_config_and_sync(self):
+        loaded = safe_json_load(DEVICES_CONFIG_FILE, {})
+        if isinstance(loaded, dict) and "ktv_automatic_frequency_minutes" in loaded:
+            try:
+                freq = int(loaded["ktv_automatic_frequency_minutes"])
+            except (TypeError, ValueError):
+                freq = 0
+            ktv_ctrl = getattr(self.parent_window, "ktv_controller", None)
+            if ktv_ctrl and hasattr(ktv_ctrl, "set_automatic_frequency"):
+                ktv_ctrl.set_automatic_frequency(freq)
+        self._sync_ktv_frequency_combo()
+
+    def _save_devices_config(self, ktv_freq_min: int):
+        DEVICES_CONFIG_FILE.parent.mkdir(parents=True, exist_ok=True)
+        payload = {
+            "nibp": {
+                "method": self._config.get("method", 2),
+                "start_pressure_mmhg": self._config.get("start_pressure_mmhg", 160),
+                "auto_during_therapy": bool(self._config.get("auto_during_therapy", False)),
+                "interval_min": self._config.get("interval_min", 15),
+                "spo2_enabled": bool(self._config.get("spo2_enabled", False)),
+            },
+            "ktv_automatic_frequency_minutes": int(ktv_freq_min),
+        }
+        try:
+            with DEVICES_CONFIG_FILE.open("w", encoding="utf-8") as f:
+                json.dump(payload, f, indent=4, ensure_ascii=False)
+            logger.info(f"[DEVICES] Configuración de dispositivos guardada en {DEVICES_CONFIG_FILE}")
+        except Exception as e:
+            logger.error(f"[DEVICES] Error guardando configuración de dispositivos: {e}")
+
     def _on_apply_clicked(self):
         # NO cambia enabled/port: eso solo lo edita CommPortScreen.
         # patient_mode siempre es "adult" (forzado internamente)
         
         # Mostrar diálogo de confirmación
         dialog = FloatingConfirmDialog(self.parent_window if self.parent_window else self)
-        title = "Aplicar configuración del baumanómetro"
         message = (
-            "Se enviarán al módulo el método, la presión de arranque,\n"
-            "el intervalo y el estado de SpO2.\n"
-            "¿Aplica estos parámetros?"
+            "Se aplicará la configuración de dispositivos (Baumanómetro y Kt/V)\n"
+            "y se enviarán los parámetros al módulo.\n"
+            "¿Desea continuar?"
         )
         result = dialog.show_confirm(message, accept_text="Aplicar", cancel_text="Cancelar")
         
         if not result:
             # Usuario canceló: no guardar configuración ni emitir señal
-            logger.info("[NIBP] Aplicación de configuración cancelada por usuario")
+            logger.info("[DEVICES] Aplicación de configuración cancelada por usuario")
             return
         
-        # Usuario confirmó: guardar y emitir
+        # Usuario confirmó: guardar y emitir NIBP + aplicar Kt/V + guardar devices_config.json
         self._config["patient_mode"] = "adult"
         self._config["method"] = self.cmb_method.currentData()
         self._config["start_pressure_mmhg"] = self.cmb_start_pressure.currentData()
@@ -400,6 +473,12 @@ class NibpConfigScreen(QWidget):
 
         self._save_config()
         self.settings_applied.emit(dict(self._config))
+
+        ktv_freq_min = self._selected_ktv_frequency_minutes()
+        ktv_ctrl = getattr(self.parent_window, "ktv_controller", None)
+        if ktv_ctrl and hasattr(ktv_ctrl, "set_automatic_frequency"):
+            ktv_ctrl.set_automatic_frequency(ktv_freq_min)
+        self._save_devices_config(ktv_freq_min)
 
     def _on_reset_clicked(self):
         # Mostrar diálogo de confirmación antes de resetear el módulo

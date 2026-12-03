@@ -148,11 +148,13 @@ class NumpadDialog(QDialog):
             "accept_color": t.get("text_primary", "#ffffff") if is_mono else "#ffffff",
         }
 
-    def __init__(self, parent=None, initial_value: str = "", title: str = "Ingrese Valor", theme: str | None = None, allow_negative: bool = False):
+    def __init__(self, parent=None, initial_value: str = "", title: str = "Ingrese Valor", theme: str | None = None, allow_negative: bool = False, step=None, allow_decimal: bool = True):
         super().__init__(parent)
         self.setWindowTitle(title)
         self.theme = theme
         self.allow_negative = bool(allow_negative)
+        self.allow_decimal = bool(allow_decimal)
+        self.step = float(step) if step is not None else None
         colors = self._colors_from_theme_manager() if theme is None else {
             **self._colors_from_theme_manager(),
             **self.THEMES.get(theme, {}),
@@ -272,10 +274,43 @@ class NumpadDialog(QDialog):
                 if key == '+/−':
                     btn.clicked.connect(self._toggle_sign)
                 else:
+                    if key == '.' and not self.allow_decimal:
+                        btn.setEnabled(False)
                     btn.clicked.connect(lambda _, k=key: self._add_digit(k))
 
 
             keypad_layout.addWidget(btn, row, col)
+
+        if self.step is not None:
+            step_label = f"{int(self.step)}" if self.step.is_integer() else f"{self.step:g}"
+            step_col = 4 if self.allow_negative else 3
+            step_btn_style = f"""
+                QPushButton {{
+                    font-size: 26px;
+                    font-family: "Arial";
+                    font-weight: bold;
+                    background-color: {colors['button_bg']};
+                    color: {colors['button_color']};
+                    border-radius: 12px;
+                    border: 2px solid {colors['button_border']};
+                }}
+                QPushButton:hover {{ background-color: {colors['button_hover']}; }}
+                QPushButton:pressed {{ background-color: {colors['button_pressed']}; border-color: {colors['button_pressed']}; }}
+            """
+            self.btn_step_plus = QPushButton(f"+{step_label}")
+            self.btn_step_plus.setFixedSize(90, 90)
+            self.btn_step_plus.setFont(button_font)
+            self.btn_step_plus.setStyleSheet(step_btn_style)
+            self.btn_step_plus.clicked.connect(lambda: self._apply_step(self.step))
+
+            self.btn_step_minus = QPushButton(f"−{step_label}")
+            self.btn_step_minus.setFixedSize(90, 90)
+            self.btn_step_minus.setFont(button_font)
+            self.btn_step_minus.setStyleSheet(step_btn_style)
+            self.btn_step_minus.clicked.connect(lambda: self._apply_step(-self.step))
+
+            keypad_layout.addWidget(self.btn_step_plus, 0, step_col)
+            keypad_layout.addWidget(self.btn_step_minus, 1, step_col)
 
         main_layout.addLayout(keypad_layout)
 
@@ -333,6 +368,23 @@ class NumpadDialog(QDialog):
         else:
             self.display.setText("-" + current_text)
 
+    def _apply_step(self, delta: float):
+        raw = self.display.text().strip()
+        if not raw or raw in ("-", "+"):
+            current = 0.0
+        else:
+            try:
+                current = float(raw)
+            except ValueError:
+                current = 0.0
+        result = current + float(delta)
+        if not self.allow_negative:
+            result = max(0.0, result)
+        if float(result).is_integer():
+            self.display.setText(str(int(round(result))))
+        else:
+            self.display.setText(f"{result:g}")
+
     def _add_digit(self, digit: str):
         """Append digit or decimal point to display."""
         if digit in ("+/−", "+/-", "-"):
@@ -341,8 +393,8 @@ class NumpadDialog(QDialog):
 
         current_text = self.display.text()
 
-        # Prevent multiple decimal points
-        if digit == '.' and '.' in current_text:
+        # Prevent decimal point when disallowed or already present
+        if digit == '.' and (not self.allow_decimal or '.' in current_text):
             return
 
         # Replace leading zero with new digit (unless it's a decimal)

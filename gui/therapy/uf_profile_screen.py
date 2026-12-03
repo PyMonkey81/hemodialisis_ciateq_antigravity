@@ -5,6 +5,7 @@ import math
 from PySide6.QtCore import QEvent, Qt, Signal
 from PySide6.QtWidgets import (
     QButtonGroup,
+    QDialog,
     QFrame,
     QHBoxLayout,
     QLabel,
@@ -401,6 +402,10 @@ class UFProfileScreen(QWidget):
         self._on_back()
 
     def _on_back(self):
+        dlg = self.window()
+        if dlg is not None and dlg is not self.parent_window and isinstance(dlg, QDialog):
+            dlg.close()
+            return
         if self.parent_window and hasattr(self.parent_window, "show_therapy_config_screen"):
             self.parent_window.show_therapy_config_screen()
 
@@ -739,13 +744,13 @@ class UFProfileScreen(QWidget):
                 QPushButton:hover {{ background: {tokens['border_card']}; }}
             """
         else:
-            self.setStyleSheet("")
-            card_style = """
-                QFrame#Card {
-                    background-color: #ffffff;
-                    border: 1px solid #e2e8f0;
+            self.setStyleSheet("background-color: transparent;")
+            card_style = f"""
+                QFrame#Card {{
+                    background-color: {tokens.get('bg_card', '#ffffff')};
+                    border: 1px solid {tokens.get('border_card', '#e2e8f0')};
                     border-radius: 14px;
-                }
+                }}
             """
             self.style_primary_btn = """
                 QPushButton {
@@ -791,7 +796,7 @@ class UFProfileScreen(QWidget):
                 }
                 QPushButton:pressed { background: #115e59; color: #ffffff; }
             """
-            lbl_color = "#1e3a8a"
+            lbl_color = tokens.get("text_primary", "#0f172a")
             btn_pm_style = """
                 QPushButton { background: #0f172a; color: #ffffff; font-size: 42px; font-weight: bold; border-radius: 14px; }
                 QPushButton:pressed { background: #334155; }
@@ -816,11 +821,11 @@ class UFProfileScreen(QWidget):
         if hasattr(self, "btn_adjust"):
             self.btn_adjust.setStyleSheet(btn_adj_style)
         if hasattr(self, "lbl_screen"):
-            self.lbl_screen.setStyleSheet(f"font-size: 26px; font-weight: bold; color: {lbl_color};")
+            self.lbl_screen.setStyleSheet(f"font-size: 26px; font-weight: bold; color: {lbl_color}; background-color: transparent; border: none;")
         if hasattr(self, "lbl_therapy_time"):
-            self.lbl_therapy_time.setStyleSheet(f"font-size: 22px; font-weight: 600; color: {lbl_color};")
+            self.lbl_therapy_time.setStyleSheet(f"font-size: 22px; font-weight: 600; color: {lbl_color}; background-color: transparent; border: none;")
         if hasattr(self, "lbl_selected_value"):
-            self.lbl_selected_value.setStyleSheet(f"font-size: 30px; font-weight: bold; color: {lbl_color};")
+            self.lbl_selected_value.setStyleSheet(f"font-size: 30px; font-weight: bold; color: {lbl_color}; background-color: transparent; border: none;")
 
         for b in getattr(self, "type_button_group", []).buttons() if hasattr(self, "type_button_group") else []:
             b.setStyleSheet(self.style_toggle_btn)

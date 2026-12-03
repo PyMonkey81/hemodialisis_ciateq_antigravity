@@ -419,21 +419,17 @@ def test_close_buttons_and_history_button_across_screens(qapp):
     assert parent.show_dialysis_screen.call_count == 1
     assert parent.show_history_screen.call_count == 1
 
-    hep = HeparinConfigScreen(parent=parent)
-    hep.btn_close.click()
-    assert parent.show_dialysis_screen.call_count == 2
-
     pat = PatientConfigScreen(parent=parent)
     pat.btn_close.click()
-    assert parent.show_dialysis_screen.call_count == 3
+    assert parent.show_dialysis_screen.call_count == 2
 
     ktv = KTVScreen(parent=parent)
     ktv.btn_close.click()
-    assert parent.show_dialysis_screen.call_count == 4
+    assert parent.show_dialysis_screen.call_count == 3
 
     opt = OptionsScreen(parent=parent)
     opt.btn_close.click()
-    assert parent.show_dialysis_screen.call_count == 5
+    assert parent.show_dialysis_screen.call_count == 4
 
     hist = HistoryScreen(parent=parent)
     hist.btn_close.click()
@@ -520,7 +516,7 @@ def test_nibp_split_between_servicio_and_dialysis_vitals(qapp):
     assert not hasattr(nibp_cfg, "btn_history")
     assert not hasattr(nibp_cfg, "btn_limits")
     assert not hasattr(nibp_cfg, "lbl_sys")
-    assert hasattr(nibp_cfg, "btn_apply")
+    assert hasattr(nibp_cfg, "btn_apply_all")
     assert hasattr(nibp_cfg, "btn_reset")
     nibp_cfg.btn_close.click()
     parent.show_options_screen.assert_called_once()
@@ -622,3 +618,334 @@ def test_blood_pump_toggle_moved_to_dialysis_screen(qapp):
     parent.state.current_gemma_state = GemmaState.A2
     dialysis.update_values({"primingProcessStatus": 7, "bloodPumpStartButton": 0, "bloodPumpStopButton": 1})
     assert btn.isEnabled() is True
+
+
+def test_devices_config_and_ktv_readonly_frequency(qapp):
+    from PySide6.QtWidgets import QLabel
+    from core.ktv.ktv_controller import KtvController
+    from gui.therapy.ktv_screen import KTVScreen
+    from gui.therapy.nibp_config_screen import NibpConfigScreen
+
+    class DummyKtvCtrl:
+        def __init__(self):
+            self._automatic_frequency_minutes = 0
+            self.set_calls = []
+
+        def set_automatic_frequency(self, minutes: int):
+            self._automatic_frequency_minutes = minutes
+            self.set_calls.append(minutes)
+
+        def get_automatic_frequency_minutes(self) -> int:
+            return int(self._automatic_frequency_minutes)
+
+    class DummyParent(QWidget):
+        def __init__(self):
+            super().__init__()
+            self.current_values = {}
+            self.ktv_controller = DummyKtvCtrl()
+            self.show_options_screen = MagicMock()
+
+    assert hasattr(KtvController, "get_automatic_frequency_minutes")
+
+    parent = DummyParent()
+    dev = NibpConfigScreen(parent=parent)
+    assert dev.lbl_main_title.text() == "Configuración de dispositivos"
+    assert hasattr(dev, "cmb_ktv_freq")
+    assert [dev.cmb_ktv_freq.itemText(i) for i in range(dev.cmb_ktv_freq.count())] == [
+        "15 minutos",
+        "30 minutos",
+        "Deshabilitado",
+    ]
+
+    dev.cmb_ktv_freq.setCurrentIndex(0)
+    with patch("gui.therapy.nibp_config_screen.FloatingConfirmDialog") as MockConfirm, \
+         patch.object(dev, "_save_config"), \
+         patch.object(dev, "_save_devices_config") as mock_save_dev:
+        MockConfirm.return_value.show_confirm.return_value = True
+        settings_emitted = []
+        dev.settings_applied.connect(lambda cfg: settings_emitted.append(cfg))
+        dev.btn_apply_all.click()
+        assert len(settings_emitted) == 1
+        assert parent.ktv_controller.get_automatic_frequency_minutes() == 15
+        mock_save_dev.assert_called_once_with(15)
+
+    ktv = KTVScreen(parent=parent)
+    assert not hasattr(ktv, "combo_freq")
+    labels_text = [lbl.text() for lbl in ktv.findChildren(QLabel)]
+    assert "Volumen calculado (L):" in labels_text
+    assert "Volumen Heitmann (L):" not in labels_text
+
+    parent.ktv_controller.set_automatic_frequency(0)
+    ktv.refresh_frequency_display()
+    assert ktv.lbl_freq_status.text() == "Deshabilitado"
+
+    parent.ktv_controller.set_automatic_frequency(15)
+    ktv.refresh_frequency_display()
+    assert ktv.lbl_freq_status.text() == "Habilitado, cada 15 min"
+
+    parent.ktv_controller.set_automatic_frequency(30)
+    ktv.refresh_frequency_display()
+    assert ktv.lbl_freq_status.text() == "Habilitado, cada 30 min"
+
+
+def test_numpad_step_buttons_and_blood_flow_numpad(qapp):
+    from gui.components.numpad_modal import NumpadDialog
+
+    # Sin step: no agrega botones de paso
+    plain = NumpadDialog(initial_value="100")
+    assert not hasattr(plain, "btn_step_plus")
+    assert not hasattr(plain, "btn_step_minus")
+
+    # Con step=50: agrega +50 y −50, actualiza display sin cerrar ni bajar de 0
+    dlg = NumpadDialog(initial_value="", step=50)
+    assert dlg.btn_step_plus.text() == "+50"
+    assert dlg.btn_step_minus.text() == "−50"
+    assert dlg.btn_step_plus.size().width() == 90
+    assert dlg.btn_step_plus.size().height() == 90
+
+    dlg.btn_step_plus.click()
+    assert dlg.display.text() == "50"
+    dlg.btn_step_plus.click()
+    assert dlg.display.text() == "100"
+    dlg.btn_step_minus.click()
+    assert dlg.display.text() == "50"
+    dlg.btn_step_minus.click()
+    dlg.btn_step_minus.click()
+    assert dlg.display.text() == "0"
+    assert dlg.get_value() == 0.0
+
+
+def test_step_passed_to_expected_numpads_and_heparin_modal(qapp):
+    from PySide6.QtWidgets import QStackedWidget
+    from gui.therapy.dialysis_screenV2 import DialysisScreen
+    from gui.therapy.heparin_config_screenV2 import HeparinConfigScreen
+    from gui.therapy.therapy_config_screenV2 import TherapyConfigScreen
+
+    class DummyParent(QWidget):
+        def __init__(self):
+            super().__init__()
+            self.current_values = {}
+            self.state = MagicMock()
+            self.state.current_phase = TreatmentPhase.IDLE
+            self.state.current_gemma_state = GemmaState.A1
+            self.show_dialysis_screen = MagicMock()
+            self.show_history_screen = MagicMock()
+            self.show_ktv_screen = MagicMock()
+            self.start_treatment = MagicMock()
+            self.pause_treatment = MagicMock()
+            self.start_priming = MagicMock()
+            self.stop_priming = MagicMock()
+            self._confirm_end_therapy = MagicMock()
+
+    window = DummyParent()
+    shell = MainShell(window)
+    stack = QStackedWidget()
+    p0 = QWidget()
+    hep = HeparinConfigScreen(parent=window)
+    p2 = QWidget()
+    stack.addWidget(p0)
+    stack.addWidget(hep)
+    stack.addWidget(p2)
+    window.screen_stack = stack
+    window.heparin_config_screen = hep
+    window.show_dialysis_screen = MagicMock()
+    assert stack.indexOf(hep) == 1
+
+    from PySide6.QtWidgets import QDialog
+
+    assert not hasattr(hep, "btn_close")
+
+    def fake_exec():
+        # While open, heparin is removed from stack and placed in QDialog with header "Heparina" + "✕"
+        assert stack.indexOf(hep) == -1
+        host_dlg = hep.parentWidget()
+        assert isinstance(host_dlg, QDialog)
+        assert host_dlg.windowTitle() == "Heparina"
+        close_btns = [b for b in host_dlg.findChildren(QPushButton) if b.text() == "✕"]
+        assert len(close_btns) == 1
+        close_btns[0].click()
+        window.show_dialysis_screen.assert_not_called()
+        return 1
+
+    with patch.object(QDialog, "exec", side_effect=fake_exec):
+        shell.show_heparin_config_screen()
+        # Restored to exact same index
+        assert stack.indexOf(hep) == 1
+
+    # Verify TherapyConfigScreen has no temperature, conductivity, dialysate flow or profile buttons
+    tc = TherapyConfigScreen(parent=window)
+    assert not hasattr(tc, "input_temperature")
+    assert not hasattr(tc, "input_conductivity")
+    assert not hasattr(tc, "input_dialysate_flow")
+    assert not hasattr(tc, "btn_conductivity_profile")
+    assert not hasattr(tc, "btn_uf_profile")
+    assert hasattr(tc, "btn_history")
+    assert hasattr(tc, "btn_close")
+
+    ds = DialysisScreen(parent=window)
+    with patch("gui.therapy.dialysis_screenV2.NumpadDialog") as MockNumpad:
+        MockNumpad.return_value.exec.return_value = 0
+        ds._open_blood_flow_numpad()
+        assert MockNumpad.call_args.kwargs["step"] == 50
+        MockNumpad.reset_mock()
+        ds._open_uf_goal_numpad()
+        assert MockNumpad.call_args.kwargs["step"] == 0.1
+        MockNumpad.reset_mock()
+        ds._open_uf_rate_numpad()
+        assert MockNumpad.call_args.kwargs["step"] == 0.1
+
+    hep.input_heparin_flow.setText("2.0")
+    with patch("gui.therapy.heparin_config_screenV2.NumpadDialog") as MockNumpad:
+        MockNumpad.return_value.exec.return_value = 0
+        hep.open_numpad("heparineTherapyFlow", hep.input_heparin_flow, "Flujo Heparina")
+        assert MockNumpad.call_args.kwargs["step"] == 1
+        assert MockNumpad.call_args.kwargs["initial_value"] == "2.0"
+
+
+def test_dialysis_temperature_clickable_and_integer_only_numpad(qapp):
+    from gui.components.numpad_modal import NumpadDialog
+    from gui.therapy.dialysis_screenV2 import DialysisScreen
+
+    parent = QWidget()
+    ds = DialysisScreen(
+        parent=parent,
+        values_dict={"dialyTempIFProcessData": 36.8, "dialyTempControlSetPoint": 37.0},
+    )
+    ds.update_values({"dialyTempIFProcessData": 36.8, "dialyTempControlSetPoint": 37.0})
+    assert ds.temp_value.text().strip() == "36.8"
+
+    # Numpad con allow_decimal=False no permite punto decimal
+    dlg = NumpadDialog(initial_value="35", title="Temperatura", step=1, allow_decimal=False)
+    dlg._add_digit(".")
+    dlg._add_digit("5")
+    assert dlg.display.text() == "355"
+
+    sent = []
+    ds.request_setpoint_change.connect(lambda tag, val: sent.append((tag, val)))
+
+    with patch("gui.therapy.dialysis_screenV2.NumpadDialog") as MockNumpad:
+        inst = MockNumpad.return_value
+        inst.exec.return_value = 1
+        inst.get_value.return_value = 38.0
+        ds._open_temperature_numpad()
+
+        assert MockNumpad.call_args.kwargs["title"] == "Temperatura"
+        assert MockNumpad.call_args.kwargs["step"] == 1
+        assert MockNumpad.call_args.kwargs["allow_decimal"] is False
+        assert MockNumpad.call_args.kwargs["initial_value"] == "37"
+        assert sent == [("dialyTempControlSetPoint", 38.0)]
+        assert ds.current_values["dialyTempIFProcessData"] == 36.8
+
+
+def test_dialysis_conductivity_dialysate_flow_profiles_and_ptm_gauge(qapp):
+    from PySide6.QtWidgets import QDialog, QGridLayout, QStackedWidget
+    from gui.shell.side_indicators import SideIndicators
+    from gui.therapy.dialysis_screenV2 import DialysisScreen
+    from logic.calculos import convertir_ciclos_a_flujo, convertir_flujo_a_ciclos
+
+    class DummyParent(QWidget):
+        def __init__(self):
+            super().__init__()
+            self.current_values = {
+                "dialyCondVariableData": 14.17,
+                "dialyCondControlSetPoint": 14.0,
+                "balanceChamberSetTiming": 3.55,
+                "CALC_PTM": 125.0,
+            }
+            self.cond_active = False
+            self.uf_active = True
+            self.can_configure_conductivity_profile = MagicMock(return_value=(True, ""))
+            self.can_configure_uf_profile = MagicMock(return_value=(True, ""))
+            self.show_warning_message = MagicMock()
+            self.show_conductivity_profile_screen = MagicMock()
+            self.show_uf_profile_screen = MagicMock()
+            self.show_dialysis_screen = MagicMock()
+
+        def is_conductivity_profile_active(self):
+            return self.cond_active
+
+        def is_uf_profile_active(self):
+            return self.uf_active
+
+    parent = DummyParent()
+    ds = DialysisScreen(parent=parent, values_dict=parent.current_values)
+    ds.update_values(parent.current_values)
+
+    assert ds.cond_val.text() == "14.17 mS/cm"
+    assert ds.btn_conductivity_profile.text() == "Perfil Na+"
+    assert ds.btn_uf_profile.text() == "Perfil UF ACTIVO"
+    assert not hasattr(ds, "tmp_val")
+    for lbl in (ds.cond_val, ds.dfr_val_label, ds.uf_rate_val, ds.uf_rem_val, ds.ktv_val):
+        assert "font-size: 42px" in lbl.styleSheet()
+        assert "font-weight: bold" in lbl.styleSheet()
+    assert "font-size: 78px" in ds.temp_value.styleSheet()
+    assert "font-size: 78px" in ds.uf_goal_val.styleSheet()
+    assert "font-size: 110px" in ds.bfr_value.styleSheet()
+    dialysate_layout = ds.dialysate_card.layout()
+    assert dialysate_layout.itemAt(dialysate_layout.count() - 1).widget() is ds.btn_conductivity_profile
+    uf_layout = ds.uf_card.layout()
+    assert uf_layout.itemAt(3).widget() is ds.btn_uf_profile
+
+    sent = []
+    ds.request_setpoint_change.connect(lambda tag, val: sent.append((tag, val)))
+
+    # Conductividad opens with setpoint 14.0 (not 14.17) and step=0.1
+    with patch("gui.therapy.dialysis_screenV2.NumpadDialog") as MockNumpad:
+        inst = MockNumpad.return_value
+        inst.exec.return_value = 1
+        inst.get_value.return_value = 14.2
+        ds._open_conductivity_numpad()
+        assert MockNumpad.call_args.kwargs["step"] == 0.1
+        assert MockNumpad.call_args.kwargs["initial_value"] == "14"
+        assert sent[-1] == ("dialyCondControlSetPoint", 14.2)
+
+    # Flujo Dializante converts cycles -> mL/min for initial_value and mL/min -> cycles on accept
+    expected_init = f"{convertir_ciclos_a_flujo(3.55):.0f}"
+    with patch("gui.therapy.dialysis_screenV2.NumpadDialog") as MockNumpad:
+        inst = MockNumpad.return_value
+        inst.exec.return_value = 1
+        inst.get_value.return_value = 600.0
+        ds._open_dialysate_flow_numpad()
+        assert MockNumpad.call_args.kwargs["title"] == "Flujo Dializante (mL/min)"
+        assert MockNumpad.call_args.kwargs["step"] == 50
+        assert MockNumpad.call_args.kwargs["initial_value"] == expected_init
+        assert sent[-1] == ("balanceChamberSetTiming", convertir_flujo_a_ciclos(600.0))
+
+    # Modal profile screens via MainShell restore stack index and check permissions
+    shell = MainShell(parent)
+    stack = QStackedWidget()
+    p0 = QWidget()
+    cond_scr = QWidget()
+    uf_scr = QWidget()
+    stack.addWidget(p0)
+    stack.addWidget(cond_scr)
+    stack.addWidget(uf_scr)
+    parent.screen_stack = stack
+    parent.conductivity_profile_screen = cond_scr
+    parent.uf_profile_screen = uf_scr
+
+    def fake_exec():
+        assert stack.indexOf(cond_scr) == -1
+        dlg = cond_scr.parentWidget()
+        assert isinstance(dlg, QDialog)
+        assert dlg.windowTitle() == "Perfil Na+"
+        close_btns = [b for b in dlg.findChildren(QPushButton) if b.text() == "✕"]
+        assert len(close_btns) == 1
+        close_btns[0].click()
+        return 1
+
+    with patch.object(QDialog, "exec", side_effect=fake_exec):
+        shell.show_conductivity_profile_screen()
+    assert stack.indexOf(cond_scr) == 1
+    parent.can_configure_conductivity_profile.assert_called_once()
+
+    # Side indicator gauge is now PTM 0..400 mmHg fed by CALC_PTM
+    parent.main_layout = QGridLayout()
+    side = SideIndicators(parent)
+    assert parent.dialysate_temp_gauge.titulo == "PTM"
+    assert parent.dialysate_temp_gauge.min_val == 0
+    assert parent.dialysate_temp_gauge.max_val == 400
+    assert parent.dialysate_temp_gauge.unidad == "mmHg"
+    parent.current_values["CALC_PTM"] = 125.0
+    side._update_gauges()
+    assert parent.dialysate_temp_gauge.val == 125.0

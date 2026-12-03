@@ -168,79 +168,11 @@ class TherapyConfigScreen(QWidget):
         nav_row.addWidget(self.btn_close)
         filter_layout.addLayout(nav_row)
 
-        main_layout.addWidget(filter_card, 0, 0, 2, 1)
-
-        # ===================== CARD GRANDE: PARÁMETROS =====================
-        params_card = QFrame()
-        params_card.setObjectName("card")
-        params_layout = QVBoxLayout(params_card)
-        params_layout.setContentsMargins(20, 20, 20, 20)
-        params_layout.setSpacing(20)
-
-        title = QLabel("PARÁMETROS DE TERAPIA")
-        title.setObjectName("card_title")
-        params_layout.addWidget(title)
-
-        # Crear inputs (por si acaso no existen)
-        self.input_dialysate_flow = ClickableLineEdit("0.0")
-        self.input_temperature = ClickableLineEdit("0.0")
-        self.input_conductivity = ClickableLineEdit("0.0")
-
-        # Campos
-        fields = [
-            ("Flujo Dializante (Qd, mL/min):", self.input_dialysate_flow, None, None),
-            ("Temperatura (°C):", self.input_temperature, "dialyTempControlSetPoint", "Temperatura"),
-            ("Conductividad (mS/cm):", self.input_conductivity, "dialyCondControlSetPoint", "Conductividad"),
-        ]
-
-        for label_text, widget, tag, numpad_title in fields:
-            row = QHBoxLayout()
-            lbl = QLabel(label_text)
-            self._field_labels.append(lbl)
-            row.addWidget(lbl)
-
-            # Conexiones
-            if widget == self.input_dialysate_flow:
-                widget.clicked.connect(self._handle_cb_flow_input)
-            elif widget == self.input_temperature:
-                widget.clicked.connect(lambda t=tag, w=widget, n=numpad_title: self.open_numpad(t, w, n))
-            elif widget == self.input_conductivity:
-                widget.clicked.connect(lambda t=tag, w=widget, n=numpad_title: self.open_numpad(t, w, n))
-
-            widget.setFixedSize(130, 52)
-            widget.setAlignment(Qt.AlignCenter)
-            widget.setReadOnly(True)
-
-            row.addWidget(widget)
-            params_layout.addLayout(row)
-
-            if widget == self.input_conductivity:
-                profile_row = QHBoxLayout()
-                profile_row.addStretch(1)
-                self.btn_conductivity_profile = PushbuttonEvent("Perfil de Conductividad", self)
-                self.btn_conductivity_profile.setFixedWidth(320)
-                self.btn_conductivity_profile.pressed.connect(self._on_open_conductivity_profile)
-                profile_row.addWidget(self.btn_conductivity_profile)
-                params_layout.addLayout(profile_row)
-
-            if widget == self.input_dialysate_flow:
-                uf_profile_row = QHBoxLayout()
-                uf_profile_row.addStretch(1)
-                self.btn_uf_profile = PushbuttonEvent("Perfil UF", self)
-                self.btn_uf_profile.setFixedWidth(320)
-                self.btn_uf_profile.pressed.connect(self._on_open_uf_profile)
-                uf_profile_row.addWidget(self.btn_uf_profile)
-                params_layout.addLayout(uf_profile_row)
-
-        params_layout.addStretch(1)
-
-        main_layout.addWidget(params_card, 0, 1, 2, 1)
+        main_layout.addWidget(filter_card, 0, 0)
 
         # Distribución
         main_layout.setColumnStretch(0, 1)
-        main_layout.setColumnStretch(1, 1)
         main_layout.setRowStretch(0, 1)
-        main_layout.setRowStretch(1, 1)
 
         try:
             ThemeManager.instance().theme_changed.connect(lambda _t: self._apply_theme_styles())
@@ -282,10 +214,6 @@ class TherapyConfigScreen(QWidget):
                 background: {bg_card};
             }}
         """
-        for widget in [self.input_dialysate_flow,
-                       self.input_temperature, self.input_conductivity]:
-            widget.setStyleSheet(input_style)
-
         is_mono = bool(t.get("monochrome", False))
         is_dark = bool(t.get("is_dark", False))
         if is_mono:
@@ -356,9 +284,6 @@ class TherapyConfigScreen(QWidget):
             self.btn_history.setStyleSheet(self.profile_btn_style)
         if hasattr(self, "btn_close"):
             self.btn_close.setStyleSheet(self.profile_btn_style)
-
-        self._refresh_conductivity_profile_button()
-        self._refresh_uf_profile_button()
 
         self.setStyleSheet(f"""
             QWidget {{ background-color: transparent; }}
@@ -431,8 +356,8 @@ class TherapyConfigScreen(QWidget):
             # self.toggle_hold_off[stop_tag] = QDateTime.currentMSecsSinceEpoch() + 1000
             
     def open_numpad(self, tag: str, input_widget: ClickableLineEdit, title: str):
-        current_text = input_widget.text()
-        dialog = NumpadDialog(self, initial_value="", title=title)
+        current_text = input_widget.text().strip()
+        dialog = NumpadDialog(self, initial_value=current_text, title=title, step=1)
         if dialog.exec():
             new_value = dialog.get_value()
             if new_value is not None:
@@ -476,18 +401,11 @@ class TherapyConfigScreen(QWidget):
             widget.setText(f"{hours:02d}:{minutes:02d}")
 
     def update_values(self, new_values: dict):
-        """Actualiza solo los campos numéricos y de tiempo"""
+        """Actualiza los valores y estado de la pantalla"""
 
         self.current_values = new_values
-        current_ms = QDateTime.currentMSecsSinceEpoch()
-
         self.current_values.get("dialyFilterFillButton", 0.0)
-        self._update_input_display(self.input_temperature, "dialyTempControlSetPoint")
-        self._update_input_display(self.input_conductivity, "dialyCondControlSetPoint")
-        self._update_input_display(self.input_dialysate_flow, self.current_values.get("balanceChamberSetTiming", 0.0)) 
-        self._refresh_conductivity_profile_button()
-        self._refresh_uf_profile_button()
-        
+
         if hasattr(self, 'parent_window') and hasattr(self.parent_window, 'state'):
             self.update_state(self.parent_window.state.current_phase)
         
@@ -502,7 +420,8 @@ class TherapyConfigScreen(QWidget):
         2. Convierte mL/min -> Ciclos/timing.
         3. Escribe el valor en ciclos a la máquina.
         """
-        dialog = NumpadDialog(self, initial_value="", title="Flujo Dializante (mL/min)")
+        current_text = self.input_dialysate_flow.text().strip() if hasattr(self, "input_dialysate_flow") else ""
+        dialog = NumpadDialog(self, initial_value=current_text, title="Flujo Dializante (mL/min)", step=50)
         
         if dialog.exec():
             # El usuario ingresó un valor en mL/min (ej: 500)
@@ -531,9 +450,10 @@ class TherapyConfigScreen(QWidget):
         """Handle UF flow input (L/h → ml/min). Edición manual pisa un perfil UF activo (modo Sin perfil)."""
 
         # 1. Obtener el valor actual del widget para mostrarlo en el numpad
-        current_text = ""
+        current_uf_ml_min = float(self.current_values.get("ultraFilterPumpSpeed", 0.0) or 0.0)
+        current_text = f"{current_uf_ml_min * 60.0 / 1000.0:g}" if current_uf_ml_min > 0 else "0"
 
-        dialog = NumpadDialog(self, initial_value=current_text, title="Flujo UF (L/h)")
+        dialog = NumpadDialog(self, initial_value=current_text, title="Flujo UF (L/h)", step=0.1)
 
         if dialog.exec():
             new_value_str = dialog.get_value()
@@ -672,36 +592,9 @@ class TherapyConfigScreen(QWidget):
         else:
             self._update_filter_fill_button_state(False)
 
-        # ==================== OTROS BOTONES / CONTROLES ====================
-        # Mantener inputs habilitados incluso durante terapia activa (RUNNING/PAUSED)
-        enabled_inputs = phase not in (TreatmentPhase.CLEANING, TreatmentPhase.ERROR)
-
-        for widget in [self.input_dialysate_flow,
-                       self.input_temperature, self.input_conductivity]:
-            if hasattr(widget, 'setEnabled'):
-                widget.setEnabled(enabled_inputs)
-
-        if hasattr(self, "btn_conductivity_profile"):
-            self.btn_conductivity_profile.setEnabled(enabled_inputs)
-
-        if hasattr(self, "btn_uf_profile"):
-            self.btn_uf_profile.setEnabled(enabled_inputs)
-
     def update_gemma_state(self, gemma_state):
         """Bloquea edición clínica en estados GEMMA PZ/F3/D1/D2/A5."""
-        code = getattr(gemma_state, "code", None)
-        if code in ("PZ", "F3", "D1", "D2", "A5"):
-            for widget in [
-                self.input_dialysate_flow,
-                self.input_temperature,
-                self.input_conductivity,
-            ]:
-                if hasattr(widget, "setEnabled"):
-                    widget.setEnabled(False)
-            if hasattr(self, "btn_conductivity_profile"):
-                self.btn_conductivity_profile.setEnabled(False)
-            if hasattr(self, "btn_uf_profile"):
-                self.btn_uf_profile.setEnabled(False)
+        return
 
    
 

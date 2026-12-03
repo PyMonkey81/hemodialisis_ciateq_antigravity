@@ -24,11 +24,15 @@ try:
     from logic.calculos import (
         calcular_tasa_uf_desde_objetivo,
         calculo_ptm,
+        convertir_ciclos_a_flujo,
+        convertir_flujo_a_ciclos,
         convertir_litros_h_a_ml_min,
         convertir_ml_min_a_litros_h,
     )
 except ImportError:
     def calculo_ptm(a, b, c, d): return 0.0
+    def convertir_ciclos_a_flujo(v): return 0.0
+    def convertir_flujo_a_ciclos(v): return 0.0
     def convertir_litros_h_a_ml_min(v): return 0.0
     def convertir_ml_min_a_litros_h(v): return 0.0
     def calcular_tasa_uf_desde_objetivo(g, h, m): return None
@@ -400,9 +404,11 @@ class DialysisScreen(QWidget):
 
         temp_value_row = QHBoxLayout()
         temp_value_row.setSpacing(6)
-        self.temp_value = QLabel("0.0")
+        self.temp_value = ClickableValueLabel("0.0")
         self.temp_value.setObjectName("val_large_green")
         self.temp_value.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        self.temp_value.setCursor(Qt.PointingHandCursor)
+        self.temp_value.clicked.connect(self._open_temperature_numpad)
         temp_unit = QLabel("°C")
         self.themed_unit_labels.append(temp_unit)
         temp_value_row.addWidget(self.temp_value)
@@ -412,34 +418,34 @@ class DialysisScreen(QWidget):
         temp_layout.addLayout(temp_v)
         dialysate_layout.addLayout(temp_layout)
 
-        cond_layout = QHBoxLayout()
-        cond_label = QLabel("Conductividad:")
-        self.themed_sublabels.append(cond_label)
-        cond_layout.addWidget(cond_label)
-        self.cond_val = QLabel("14.1 mS/cm")
-        self.cond_val.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
-        cond_layout.addStretch()
-        cond_layout.addWidget(self.cond_val)
-        dialysate_layout.addLayout(cond_layout)
-
-        dfr_layout = QHBoxLayout()
+        dfr_layout = QVBoxLayout()
+        dfr_layout.setSpacing(2)
         dfr_label = QLabel("Flujo Dializado:")
         self.themed_sublabels.append(dfr_label)
         dfr_layout.addWidget(dfr_label)
-        self.dfr_val_label = QLabel("500 mL/min")
-        dfr_layout.addStretch()
+        self.dfr_val_label = ClickableValueLabel("500 mL/min")
+        self.dfr_val_label.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+        self.dfr_val_label.setCursor(Qt.PointingHandCursor)
+        self.dfr_val_label.clicked.connect(self._open_dialysate_flow_numpad)
         dfr_layout.addWidget(self.dfr_val_label)
         dialysate_layout.addLayout(dfr_layout)
 
-        tmp_layout = QHBoxLayout()
-        tmp_label = QLabel("PTM:")
-        self.themed_sublabels.append(tmp_label)
-        tmp_layout.addWidget(tmp_label)
-        self.tmp_val = QLabel("85 mmHg")
-        self.tmp_val.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
-        tmp_layout.addStretch()
-        tmp_layout.addWidget(self.tmp_val)
-        dialysate_layout.addLayout(tmp_layout)
+        cond_layout = QVBoxLayout()
+        cond_layout.setSpacing(2)
+        cond_label = QLabel("Conductividad:")
+        self.themed_sublabels.append(cond_label)
+        cond_layout.addWidget(cond_label)
+        self.cond_val = ClickableValueLabel("14.1 mS/cm")
+        self.cond_val.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+        self.cond_val.setCursor(Qt.PointingHandCursor)
+        self.cond_val.clicked.connect(self._open_conductivity_numpad)
+        cond_layout.addWidget(self.cond_val)
+        dialysate_layout.addLayout(cond_layout)
+
+        self.btn_conductivity_profile = QPushButton("Perfil Na+")
+        self.btn_conductivity_profile.setCursor(Qt.PointingHandCursor)
+        self.btn_conductivity_profile.clicked.connect(self._on_open_conductivity_profile)
+        dialysate_layout.addWidget(self.btn_conductivity_profile)
 
         grid_params.addWidget(self.dialysate_card, 0, 1)
 
@@ -489,6 +495,11 @@ class DialysisScreen(QWidget):
         ufr_layout.addStretch()
         ufr_layout.addWidget(self.uf_rate_val)
         uf_layout.addLayout(ufr_layout)
+
+        self.btn_uf_profile = QPushButton("Perfil UF")
+        self.btn_uf_profile.setCursor(Qt.PointingHandCursor)
+        self.btn_uf_profile.clicked.connect(self._on_open_uf_profile)
+        uf_layout.addWidget(self.btn_uf_profile)
 
         rem_layout = QHBoxLayout()
         rem_label = QLabel("UF Removida:")
@@ -570,12 +581,12 @@ class DialysisScreen(QWidget):
         vitals_layout.addWidget(self.spo2_status_label)
         vitals_layout.addStretch(1)
 
-        vitals_btns_layout = QHBoxLayout()
+        vitals_btns_layout = QVBoxLayout()
         vitals_btns_layout.setContentsMargins(8, 8, 8, 8)
-        vitals_btns_layout.setSpacing(18)
+        vitals_btns_layout.setSpacing(12)
 
-        self.btn_nibp_measure = QPushButton("MEDIR\nAHORA")
-        self.btn_nibp_measure.setMinimumHeight(80)
+        self.btn_nibp_measure = QPushButton("MEDIR AHORA")
+        self.btn_nibp_measure.setMinimumHeight(64)
         self.btn_nibp_measure.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self.btn_nibp_measure.clicked.connect(self._on_nibp_measure_clicked)
 
@@ -597,9 +608,14 @@ class DialysisScreen(QWidget):
             else None
         )
 
+        vitals_bottom_row = QHBoxLayout()
+        vitals_bottom_row.setContentsMargins(0, 0, 0, 0)
+        vitals_bottom_row.setSpacing(18)
+        vitals_bottom_row.addWidget(self.btn_nibp_history)
+        vitals_bottom_row.addWidget(self.btn_nibp_limits)
+
         vitals_btns_layout.addWidget(self.btn_nibp_measure)
-        vitals_btns_layout.addWidget(self.btn_nibp_history)
-        vitals_btns_layout.addWidget(self.btn_nibp_limits)
+        vitals_btns_layout.addLayout(vitals_bottom_row)
         vitals_layout.addLayout(vitals_btns_layout)
 
         self.remaining_time_display = SimpleValueDisplay("T. Restante", "00:00", "")
@@ -715,9 +731,9 @@ class DialysisScreen(QWidget):
         )
 
         val_secondary_style = (
-            f"color: {tokens['val_venous']}; font-weight: bold; font-family: {mono}; font-size: {val_size}; border: none;"
+            f"color: {tokens['val_venous']}; font-weight: bold; font-family: {mono}; font-size: 42px; border: none;"
         )
-        for v_lbl in (self.cond_val, self.dfr_val_label, self.tmp_val, self.uf_rate_val, self.uf_rem_val, self.ktv_val):
+        for v_lbl in (self.cond_val, self.dfr_val_label, self.uf_rate_val, self.uf_rem_val, self.ktv_val):
             v_lbl.setStyleSheet(val_secondary_style)
 
         # self.uf_pulse_val.setStyleSheet(
@@ -738,6 +754,35 @@ class DialysisScreen(QWidget):
         self.spo2_status_label.setStyleSheet(f"color: {tokens['text_muted']}; font-size: 16px; border: none;")
 
         is_mono = bool(tokens.get("monochrome", False))
+        if is_mono:
+            self.profile_btn_style = f"""
+                QPushButton {{ background: #D9E0E8; color: #374151; font-weight: bold; font-size: 18px; border-radius: 10px; border: 2px solid #C5CDD6; min-height: 38px; padding: 4px 10px; }}
+                QPushButton:hover {{ background: {tokens.get('primary_hover', '#C5CED6')}; }}
+                QPushButton:pressed {{ background: {tokens.get('primary_pressed', '#B0B8C4')}; }}
+            """
+            self.profile_btn_active_style = """
+                QPushButton { background: #9CA3AF; color: #111827; font-weight: bold; font-size: 18px; border-radius: 10px; border: 2px solid #6B7280; min-height: 38px; padding: 4px 10px; }
+            """
+        elif bool(tokens.get("is_dark", False)):
+            self.profile_btn_style = f"""
+                QPushButton {{ background: {tokens.get('nav_btn_bg', '#1E293B')}; color: #FFFFFF; font-weight: bold; font-size: 18px; border-radius: 10px; border: 2px solid {tokens.get('border_card', '#334155')}; min-height: 38px; padding: 4px 10px; }}
+                QPushButton:pressed {{ background: {tokens.get('primary', '#3b82f6')}; }}
+            """
+            self.profile_btn_active_style = f"""
+                QPushButton {{ background: {tokens.get('primary', '#3b82f6')}; color: #FFFFFF; font-weight: bold; font-size: 18px; border-radius: 10px; border: 2px solid {tokens.get('primary_hover', '#60a5fa')}; min-height: 38px; padding: 4px 10px; }}
+            """
+        else:
+            self.profile_btn_style = f"""
+                QPushButton {{ background: {tokens['nav_btn_bg']}; color: #ffffff; font-weight: bold; font-size: 18px; border-radius: 10px; border: 2px solid {tokens['primary']}; min-height: 38px; padding: 4px 10px; }}
+                QPushButton:pressed {{ background: {tokens['primary']}; }}
+            """
+            self.profile_btn_active_style = """
+                QPushButton { background: #16a34a; color: #ffffff; font-weight: bold; font-size: 18px; border-radius: 10px; border: 2px solid #14532d; min-height: 38px; padding: 4px 10px; }
+                QPushButton:pressed { background: #15803d; }
+            """
+        self._refresh_conductivity_profile_button()
+        self._refresh_uf_profile_button()
+
         btn_nibp_fg = tokens['text_primary'] if is_mono else "#ffffff"
         btn_nibp_border = f"1px solid {tokens['border_input']}" if is_mono else f"1px solid {tokens['border_card']}"
         vitals_btn_style = f"""
@@ -800,7 +845,6 @@ class DialysisScreen(QWidget):
         self.current_values["CALC_PTM"] = ptm_calculated
 
         parameter_mapping = {
-            "CALC_PTM":                 self.tmp_val,
             "dialyCondVariableData":    self.cond_val,
             "bloodFlowVariableData":    self.bfr_value,
             "balanceChamberSetTiming":  self.dfr_val_label,
@@ -822,6 +866,8 @@ class DialysisScreen(QWidget):
             self.update_state(self.parent_window.state.current_phase)
         else:
             self._update_blood_pump_button_state()
+        self._refresh_conductivity_profile_button()
+        self._refresh_uf_profile_button()
 
     def _uf_removed_liters(self) -> float:
         pulses = int(safe_float(self.current_values.get("ultraFilterCycleCount", 0.0), 0.0))
@@ -1142,15 +1188,32 @@ class DialysisScreen(QWidget):
 
     def _open_blood_flow_numpad(self):
         current = safe_float(self.current_values.get("bloodFlowControlSetPoint", 0.0), 0.0)
-        dialog = NumpadDialog(self, initial_value=f"{current:g}", title="Flujo de Sangre (Qb)")
+        dialog = NumpadDialog(self, initial_value=f"{current:g}", title="Flujo de Sangre (Qb)", step=50)
         if dialog.exec():
             new_value = dialog.get_value()
             if new_value is not None:
                 self._emit_blood_flow_setpoint(max(0.0, float(new_value)))
 
+    def _open_temperature_numpad(self):
+        current = safe_float(self.current_values.get("dialyTempControlSetPoint", 0.0), 0.0)
+        current_int = int(round(current))
+        dialog = NumpadDialog(
+            self,
+            initial_value=str(current_int),
+            title="Temperatura",
+            step=1,
+            allow_decimal=False,
+        )
+        if dialog.exec():
+            new_value = dialog.get_value()
+            if new_value is not None:
+                temp_int = int(round(max(0.0, float(new_value))))
+                self.current_values["dialyTempControlSetPoint"] = float(temp_int)
+                self.request_setpoint_change.emit("dialyTempControlSetPoint", float(temp_int))
+
     def _open_uf_goal_numpad(self):
         current = safe_float(self.current_values.get("uf_goal_liters", 0.0), 0.0)
-        dialog = NumpadDialog(self, initial_value=f"{current:g}", title="Objetivo Total de UF (L)")
+        dialog = NumpadDialog(self, initial_value=f"{current:g}", title="Objetivo Total de UF (L)", step=0.1)
         if dialog.exec():
             new_value = dialog.get_value()
             if new_value is not None:
@@ -1169,7 +1232,7 @@ class DialysisScreen(QWidget):
     def _open_uf_rate_numpad(self):
         uf_pump_ml_min = safe_float(self.current_values.get("ultraFilterPumpSpeed", 0.0), 0.0)
         current_l_h = convertir_ml_min_a_litros_h(uf_pump_ml_min)
-        dialog = NumpadDialog(self, initial_value=f"{current_l_h:g}", title="Tasa de UF (L/h)")
+        dialog = NumpadDialog(self, initial_value=f"{current_l_h:g}", title="Tasa de UF (L/h)", step=0.1)
         if dialog.exec():
             new_value = dialog.get_value()
             if new_value is not None:
@@ -1179,11 +1242,105 @@ class DialysisScreen(QWidget):
                 self.uf_rate_val.setText(f"{convertir_ml_min_a_litros_h(ml_min):.2f} L/hora")
                 self.request_setpoint_change.emit("ultraFilterPumpSpeed", ml_min)
 
+    def _open_dialysate_flow_numpad(self):
+        raw_timing = safe_float(self.current_values.get("balanceChamberSetTiming", 0.0), 0.0)
+        initial_flow = convertir_ciclos_a_flujo(raw_timing) if 0.0 < raw_timing < 50.0 else raw_timing
+        initial_str = f"{initial_flow:.0f}" if initial_flow > 0 else "0"
+        dialog = NumpadDialog(self, initial_value=initial_str, title="Flujo Dializante (mL/min)", step=50)
+        if dialog.exec():
+            new_value = dialog.get_value()
+            if new_value is not None:
+                flow_ml_min = max(0.0, float(new_value))
+                cycles_value = convertir_flujo_a_ciclos(flow_ml_min)
+                self.dfr_val_label.setText(f"{flow_ml_min:.0f} mL/min")
+                self.request_setpoint_change.emit("balanceChamberSetTiming", cycles_value)
+
+    def _open_conductivity_numpad(self):
+        current = safe_float(self.current_values.get("dialyCondControlSetPoint", 0.0), 0.0)
+        dialog = NumpadDialog(self, initial_value=f"{current:g}", title="Conductividad (mS/cm)", step=0.1)
+        if dialog.exec():
+            new_value = dialog.get_value()
+            if new_value is not None:
+                cond_val = max(0.0, float(new_value))
+                self.current_values["dialyCondControlSetPoint"] = cond_val
+                self.request_setpoint_change.emit("dialyCondControlSetPoint", cond_val)
+
+    def _on_open_conductivity_profile(self):
+        if not self.parent_window:
+            return
+        if (
+            hasattr(self.parent_window, "can_configure_conductivity_profile")
+            and hasattr(self.parent_window, "is_conductivity_profile_active")
+            and hasattr(self.parent_window, "disable_conductivity_profile")
+        ):
+            can_open, _msg = self.parent_window.can_configure_conductivity_profile()
+            if not can_open and self.parent_window.is_conductivity_profile_active():
+                self.parent_window.disable_conductivity_profile(show_message=True)
+                self._refresh_conductivity_profile_button()
+                return
+        if hasattr(self.parent_window, "show_conductivity_profile_screen"):
+            self.parent_window.show_conductivity_profile_screen()
+            self._refresh_conductivity_profile_button()
+
+    def _refresh_conductivity_profile_button(self):
+        if not hasattr(self, "btn_conductivity_profile"):
+            return
+        is_active = False
+        if self.parent_window and hasattr(self.parent_window, "is_conductivity_profile_active"):
+            is_active = bool(self.parent_window.is_conductivity_profile_active())
+        if is_active:
+            self.btn_conductivity_profile.setText("Perfil Na+ ACTIVO")
+            self.btn_conductivity_profile.setStyleSheet(self.profile_btn_active_style)
+        else:
+            self.btn_conductivity_profile.setText("Perfil Na+")
+            self.btn_conductivity_profile.setStyleSheet(self.profile_btn_style)
+
+    def _on_open_uf_profile(self):
+        if not self.parent_window:
+            return
+        if (
+            hasattr(self.parent_window, "can_configure_uf_profile")
+            and hasattr(self.parent_window, "is_uf_profile_active")
+            and hasattr(self.parent_window, "disable_uf_profile")
+        ):
+            can_open, _msg = self.parent_window.can_configure_uf_profile()
+            if not can_open and self.parent_window.is_uf_profile_active():
+                self.parent_window.disable_uf_profile(show_message=True)
+                self._refresh_uf_profile_button()
+                return
+        if hasattr(self.parent_window, "show_uf_profile_screen"):
+            self.parent_window.show_uf_profile_screen()
+            self._refresh_uf_profile_button()
+
+    def _refresh_uf_profile_button(self):
+        if not hasattr(self, "btn_uf_profile"):
+            return
+        is_active = False
+        if self.parent_window and hasattr(self.parent_window, "is_uf_profile_active"):
+            is_active = bool(self.parent_window.is_uf_profile_active())
+        if is_active:
+            self.btn_uf_profile.setText("Perfil UF ACTIVO")
+            self.btn_uf_profile.setStyleSheet(self.profile_btn_active_style)
+        else:
+            self.btn_uf_profile.setText("Perfil UF")
+            self.btn_uf_profile.setStyleSheet(self.profile_btn_style)
+
     def _set_uf_values_enabled(self, enabled: bool):
-        for lbl in (getattr(self, "uf_goal_val", None), getattr(self, "uf_rate_val", None)):
+        for lbl in (
+            getattr(self, "uf_goal_val", None),
+            getattr(self, "uf_rate_val", None),
+            getattr(self, "cond_val", None),
+            getattr(self, "dfr_val_label", None),
+        ):
             if lbl is not None:
                 lbl.setEnabled(enabled)
                 lbl.setCursor(Qt.PointingHandCursor if enabled else Qt.ArrowCursor)
+        for btn in (
+            getattr(self, "btn_conductivity_profile", None),
+            getattr(self, "btn_uf_profile", None),
+        ):
+            if btn is not None:
+                btn.setEnabled(enabled)
 
     def _set_blood_flow_buttons_enabled(self, enabled: bool):
         if hasattr(self, "bfr_value") and self.bfr_value is not None:

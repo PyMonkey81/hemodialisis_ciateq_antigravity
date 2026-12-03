@@ -62,7 +62,7 @@ class SideIndicators:
         right_inner_layout.setContentsMargins(0, 0, 0, 0)
         right_inner_layout.setSpacing(0)
 
-        self.window.dialysate_temp_gauge = TankGauge("Temp.", 0, 50, "°C", "#A31A1A")
+        self.window.dialysate_temp_gauge = TankGauge("PTM", 0, 400, "mmHg", "#16a34a")
         self.window.conductivity_bar = ConductivityBar()
 
         self.window.dialysate_temp_gauge.setFixedWidth(180)
@@ -81,20 +81,12 @@ class SideIndicators:
         gauge_mapping = {
             "bloodArteryPressureData": getattr(self.window, "arterial_pressure_gauge", None),
             "bloodVenousPressureData": getattr(self.window, "venous_pressure_gauge", None),
-            "dialyTempIFProcessData": getattr(self.window, "dialysate_temp_gauge", None),
+            "CALC_PTM": getattr(self.window, "dialysate_temp_gauge", None),
             "dialyCondVariableData": getattr(self.window, "conductivity_bar", None),
         }
         for tag, gauge in gauge_mapping.items():
             if gauge is not None:
-                if tag == "dialyTempIFProcessData":
-                    if hasattr(self.window, "_get_temperature_display_value"):
-                        value = self.window._get_temperature_display_value()
-                    elif getattr(self.window, "temp_readings", None):
-                        value = getattr(self.window, "dialyTempIFProcessData_avg", 0.0)
-                    else:
-                        value = current_values.get("dialyTempIFProcessData", 0.0)
-                else:
-                    value = current_values.get(tag, 0.0)
+                value = current_values.get(tag, 0.0)
                 if value is None or value == "":
                     value = 0.0
                 try:

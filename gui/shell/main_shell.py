@@ -1021,35 +1021,108 @@ class MainShell:
         if not can_open:
             self.window.show_warning_message(msg, 4500)
             return
-
-        self.window.screen_stack.setCurrentWidget(self.window.conductivity_profile_screen)
-        if hasattr(self.window.conductivity_profile_screen, "update_values"):
-            self.window.conductivity_profile_screen.update_values(self.window.current_values)
-        if hasattr(self.window.conductivity_profile_screen, "refresh_from_parent"):
-            self.window.conductivity_profile_screen.refresh_from_parent()
-        self.window.left_content.show()
-        self.window.right_content.show()
+        self._open_stack_widget_modal(self.window.conductivity_profile_screen, "Perfil Na+")
 
     def show_uf_profile_screen(self):
         can_open, msg = self.window.can_configure_uf_profile()
         if not can_open:
             self.window.show_warning_message(msg, 4500)
             return
-
-        self.window.screen_stack.setCurrentWidget(self.window.uf_profile_screen)
-        if hasattr(self.window.uf_profile_screen, "update_values"):
-            self.window.uf_profile_screen.update_values(self.window.current_values)
-        if hasattr(self.window.uf_profile_screen, "refresh_from_parent"):
-            self.window.uf_profile_screen.refresh_from_parent()
-        self.window.left_content.show()
-        self.window.right_content.show()
+        self._open_stack_widget_modal(self.window.uf_profile_screen, "Perfil UF")
 
     def show_heparin_config_screen(self):
-        self.window.screen_stack.setCurrentWidget(self.window.heparin_config_screen)
-        if hasattr(self.window.heparin_config_screen, "update_values"):
-            self.window.heparin_config_screen.update_values(self.window.current_values)
-        self.window.left_content.show()
-        self.window.right_content.show()
+        self._open_stack_widget_modal(self.window.heparin_config_screen, "Heparina")
+
+    def _open_stack_widget_modal(self, widget, title: str):
+        if hasattr(widget, "update_values"):
+            widget.update_values(self.window.current_values)
+        if hasattr(widget, "refresh_from_parent"):
+            widget.refresh_from_parent()
+
+        stack = self.window.screen_stack
+        idx = stack.indexOf(widget)
+
+        t = ThemeManager.get_tokens()
+        is_mono = bool(t.get("monochrome", False))
+        dialog_bg = t.get("bg_card", t.get("bg_main", "#ebebeb"))
+        dialog_border = t.get("border_strong", t.get("border_card", "#9ca3af"))
+        title_bg = t.get("bg_header", dialog_bg)
+        text_primary = t.get("text_primary", "#1e293b")
+        hover = t.get("table_sel_bg", t.get("primary_hover", "#e5e7eb"))
+        close_bg = t.get("bg_card_alt", "#D9E0E8") if is_mono else t.get("danger", "#ef4444")
+        close_fg = text_primary if is_mono else "#ffffff"
+
+        dialog = QDialog(self.window)
+        dialog.setWindowTitle(title)
+        dialog.setWindowFlags(Qt.FramelessWindowHint | Qt.Dialog)
+        dialog.setModal(True)
+        dialog.setStyleSheet(f"""
+            QDialog {{
+                background-color: {dialog_bg};
+                border: 2px solid {dialog_border};
+                border-radius: 12px;
+            }}
+        """)
+
+        dlg_layout = QVBoxLayout(dialog)
+        dlg_layout.setContentsMargins(20, 20, 20, 20)
+        dlg_layout.setSpacing(14)
+
+        header = QHBoxLayout()
+        header.setSpacing(10)
+
+        title_lbl = QLabel(title)
+        title_lbl.setAlignment(Qt.AlignCenter)
+        title_lbl.setStyleSheet(f"""
+            QLabel {{
+                color: {text_primary};
+                background-color: {title_bg};
+                font-size: 24px;
+                font-weight: bold;
+                padding: 10px 14px;
+                border-radius: 8px;
+            }}
+        """)
+
+        btn_close = QPushButton("✕")
+        btn_close.setFixedSize(48, 48)
+        btn_close.setCursor(Qt.PointingHandCursor)
+        btn_close.setStyleSheet(f"""
+            QPushButton {{
+                background-color: {close_bg};
+                color: {close_fg};
+                font-size: 22px;
+                font-weight: bold;
+                border-radius: 8px;
+                border: none;
+            }}
+            QPushButton:hover {{ background-color: {hover}; }}
+        """)
+        btn_close.clicked.connect(dialog.close)
+
+        header.addWidget(title_lbl, 1)
+        header.addWidget(btn_close)
+        dlg_layout.addLayout(header)
+
+        if idx >= 0:
+            stack.removeWidget(widget)
+        dlg_layout.addWidget(widget)
+        widget.show()
+
+        hint = widget.sizeHint()
+        dlg_w = max(980, min(1140, hint.width() + 40))
+        dlg_h = max(620, min(740, hint.height() + 90))
+        dialog.resize(dlg_w, dlg_h)
+
+        try:
+            dialog.exec()
+        finally:
+            dlg_layout.removeWidget(widget)
+            if idx >= 0:
+                stack.insertWidget(idx, widget)
+            else:
+                stack.addWidget(widget)
+            widget.hide()
 
     def show_config_comm_screen(self):
         self.window.screen_stack.setCurrentWidget(self.window.comm_port_screen)
@@ -1094,6 +1167,7 @@ class MainShell:
         # No se llama update_values aquí directamente para todos los current_values.
         # KTVScreen ya se actualiza a través del master_timer y las señales del ktv_controller.
         self.window.KTVScreen.update_patient_data(self.window.current_values)  # Función auxiliar para datos del paciente
+        self.window.KTVScreen.refresh_frequency_display()
         self.window.left_content.show()
         self.window.right_content.show()
 

@@ -311,6 +311,10 @@ class KtvController(QObject): # KtvController ahora hereda de QObject
         self.schedule_info_updated.emit("Recalculando...")
         logger.info(f"[KtvController] Frecuencia automática de Kt/V establecida a {minutes} minutos.")
 
+    def get_automatic_frequency_minutes(self) -> int:
+        """Devuelve la frecuencia automática configurada en minutos (0 si deshabilitada)."""
+        return int(getattr(self, "_automatic_frequency_minutes", 0))
+
     def get_calculadora_ktv(self) -> CalculadoraKtV:
         """Devuelve la instancia de CalculadoraKtV."""
         return self.calculadora_ktv
