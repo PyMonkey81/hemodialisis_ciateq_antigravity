@@ -442,11 +442,6 @@ class DialysisScreen(QWidget):
         cond_layout.addWidget(self.cond_val)
         dialysate_layout.addLayout(cond_layout)
 
-        self.btn_conductivity_profile = QPushButton("Perfil Na+")
-        self.btn_conductivity_profile.setCursor(Qt.PointingHandCursor)
-        self.btn_conductivity_profile.clicked.connect(self._on_open_conductivity_profile)
-        dialysate_layout.addWidget(self.btn_conductivity_profile)
-
         grid_params.addWidget(self.dialysate_card, 0, 1)
 
         # ==================== CARD 3: ULTRAFILTRACIÓN ====================
@@ -495,11 +490,6 @@ class DialysisScreen(QWidget):
         ufr_layout.addStretch()
         ufr_layout.addWidget(self.uf_rate_val)
         uf_layout.addLayout(ufr_layout)
-
-        self.btn_uf_profile = QPushButton("Perfil UF")
-        self.btn_uf_profile.setCursor(Qt.PointingHandCursor)
-        self.btn_uf_profile.clicked.connect(self._on_open_uf_profile)
-        uf_layout.addWidget(self.btn_uf_profile)
 
         rem_layout = QHBoxLayout()
         rem_label = QLabel("UF Removida:")
@@ -640,41 +630,65 @@ class DialysisScreen(QWidget):
         self.buttons_container.setMinimumWidth(400)
         self.buttons_container.setObjectName("card")
 
-        buttons_layout = QGridLayout(self.buttons_container)
-        buttons_layout.setSpacing(10)
-        buttons_layout.setContentsMargins(14, 14, 14, 14)
-        for i in range(4):
-            buttons_layout.setColumnStretch(i, 1)
+        buttons_outer_layout = QHBoxLayout(self.buttons_container)
+        buttons_outer_layout.setSpacing(10)
+        buttons_outer_layout.setContentsMargins(14, 14, 14, 14)
+
+        main_buttons_grid = QGridLayout()
+        main_buttons_grid.setSpacing(10)
+        for i in range(3):
+            main_buttons_grid.setColumnStretch(i, 1)
+
+        side_buttons_col = QVBoxLayout()
+        side_buttons_col.setSpacing(10)
 
         self.action_buttons = {}
         self.stop_treatment_callback = getattr(self.parent_window, "stop_treatment", lambda: None)
 
-        button_config = [
+        # Bloque principal 3x3
+        main_button_config = [
             ("INICIAR", "#16a34a", getattr(self.parent_window, "start_treatment", lambda: None)),
             ("PAUSAR", "#f59e0b", getattr(self.parent_window, "pause_treatment", lambda: None)),
-            ("APLICAR\nBOLO", "nav", self.apply_bolus_clicked),
-            ("MENÚ\nTERAPIA", "nav", self.show_therapy_config),
-            ("HEPARINA", "nav", self.show_heparin_config_screen),
-            ("INICIAR\nCEBADO", "nav", getattr(self.parent_window, "start_priming", lambda: None)),
+            ("REINFUNDIR", "nav", None),  # pendiente hasta que el firmware lo soporte
+            ("INICIO DE\nCEBADO", "nav", getattr(self.parent_window, "start_priming", lambda: None)),
             ("DETENER\nCEBADO", "nav", getattr(self.parent_window, "stop_priming", lambda: None)),
-            ("Kt/V", "nav", getattr(self.parent_window, "show_ktv_screen", lambda: None)),
-            ("SILENCIAR \n ALARMA", "#D9534F", self.silence_alarms),
             ("FINALIZAR\nTERAPIA", "#DD2911", getattr(self.parent_window, "_confirm_end_therapy", lambda: None)),
+            ("PERFILES", "nav", self._open_profiles_dialog),
+            ("Kt/V", "nav", getattr(self.parent_window, "show_ktv_screen", lambda: None)),
+            ("RESUMEN\nTERAPIA", "nav", self.show_therapy_config),
         ]
 
-        for i, item in enumerate(button_config):
-            if item is None:
-                continue
-            text, color_role, callback = item
+        for i, (text, color_role, callback) in enumerate(main_button_config):
+            btn = QPushButton(text)
+            btn.setFixedHeight(78)
+            btn.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+            btn.setProperty("color_role", color_role)
+            if callback is not None:
+                btn.clicked.connect(callback)
+            if text == "REINFUNDIR":
+                # pendiente hasta que el firmware lo soporte
+                btn.setEnabled(False)
+            self.action_buttons[text] = btn
+            main_buttons_grid.addWidget(btn, i // 3, i % 3)
+
+        # Columna independiente a la derecha del bloque 3x3
+        side_button_config = [
+            ("HEPARINA", "nav", self.show_heparin_config_screen),
+            ("APLICAR\nBOLO", "nav", self.apply_bolus_clicked),
+            ("SILENCIAR\nALARMA", "#D9534F", self.silence_alarms),
+        ]
+
+        for text, color_role, callback in side_button_config:
             btn = QPushButton(text)
             btn.setFixedHeight(78)
             btn.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
             btn.setProperty("color_role", color_role)
             btn.clicked.connect(callback)
             self.action_buttons[text] = btn
-            row = i // 4
-            col = i % 4
-            buttons_layout.addWidget(btn, row, col)
+            side_buttons_col.addWidget(btn)
+
+        buttons_outer_layout.addLayout(main_buttons_grid, 3)
+        buttons_outer_layout.addLayout(side_buttons_col, 1)
 
         layout.addWidget(self.buttons_container, 1, 0, 1, 1)
 
@@ -1166,7 +1180,11 @@ class DialysisScreen(QWidget):
         self._update_hr_display()
 
     def set_priming_buttons_state(self, enable_start_priming: bool, enable_stop_priming: bool):
-        btn_start_priming = self.action_buttons.get("INICIAR\nCEBADO") or self.action_buttons.get("INICIAR CEBADO")
+        btn_start_priming = (
+            self.action_buttons.get("INICIO DE\nCEBADO")
+            or self.action_buttons.get("INICIAR\nCEBADO")
+            or self.action_buttons.get("INICIAR CEBADO")
+        )
         btn_stop_priming = self.action_buttons.get("DETENER\nCEBADO") or self.action_buttons.get("DETENER CEBADO")
 
         if btn_start_priming:
@@ -1236,7 +1254,14 @@ class DialysisScreen(QWidget):
         if dialog.exec():
             new_value = dialog.get_value()
             if new_value is not None:
-                val_l_h = max(0.0, float(new_value))
+                val_l_h = float(new_value)
+                if val_l_h > 2.0:
+                    if self.parent_window and hasattr(self.parent_window, "show_warning_message"):
+                        self.parent_window.show_warning_message(
+                            "Flujo UF fuera de rango (máximo 2.00 L/h)", 4000
+                        )
+                    return
+                val_l_h = max(0.0, val_l_h)
                 ml_min = convertir_litros_h_a_ml_min(val_l_h)
                 self.current_values["ultraFilterPumpSpeed"] = ml_min
                 self.uf_rate_val.setText(f"{convertir_ml_min_a_litros_h(ml_min):.2f} L/hora")
@@ -1265,6 +1290,102 @@ class DialysisScreen(QWidget):
                 self.current_values["dialyCondControlSetPoint"] = cond_val
                 self.request_setpoint_change.emit("dialyCondControlSetPoint", cond_val)
 
+    def _open_profiles_dialog(self):
+        tokens = ThemeManager.get_tokens()
+        is_mono = bool(tokens.get("monochrome", False))
+        dialog_bg = tokens.get("bg_card", tokens.get("bg_main", "#ebebeb"))
+        dialog_border = tokens.get("border_strong", tokens.get("border_card", "#9ca3af"))
+        text_primary = tokens.get("text_primary", "#1e293b")
+        close_bg = tokens.get("bg_card_alt", "#D9E0E8") if is_mono else tokens.get("nav_btn_bg", "#0f172a")
+        close_fg = text_primary if is_mono else "#ffffff"
+
+        dialog = QDialog(self.window())
+        dialog.setWindowTitle("Perfiles")
+        dialog.setWindowFlags(Qt.FramelessWindowHint | Qt.Dialog)
+        dialog.setModal(True)
+        dialog.setStyleSheet(f"""
+            QDialog {{
+                background-color: {dialog_bg};
+                border: 2px solid {dialog_border};
+                border-radius: 12px;
+            }}
+        """)
+
+        dlg_layout = QVBoxLayout(dialog)
+        dlg_layout.setContentsMargins(24, 24, 24, 24)
+        dlg_layout.setSpacing(16)
+
+        title_lbl = QLabel("Perfiles")
+        title_lbl.setAlignment(Qt.AlignCenter)
+        title_lbl.setStyleSheet(
+            f"color: {text_primary}; font-size: 24px; font-weight: bold; background: transparent; border: none;"
+        )
+        dlg_layout.addWidget(title_lbl)
+
+        self._dlg_btn_conductivity_profile = QPushButton("Perfil Na+")
+        self._dlg_btn_conductivity_profile.setFixedHeight(74)
+        self._dlg_btn_conductivity_profile.setCursor(Qt.PointingHandCursor)
+
+        self._dlg_btn_uf_profile = QPushButton("Perfil UF")
+        self._dlg_btn_uf_profile.setFixedHeight(74)
+        self._dlg_btn_uf_profile.setCursor(Qt.PointingHandCursor)
+
+        def _refresh_dialog_buttons():
+            cond_active = bool(
+                self.parent_window
+                and hasattr(self.parent_window, "is_conductivity_profile_active")
+                and self.parent_window.is_conductivity_profile_active()
+            )
+            if cond_active:
+                self._dlg_btn_conductivity_profile.setText("Perfil Na+ ACTIVO")
+                self._dlg_btn_conductivity_profile.setStyleSheet(self.profile_btn_active_style)
+            else:
+                self._dlg_btn_conductivity_profile.setText("Perfil Na+")
+                self._dlg_btn_conductivity_profile.setStyleSheet(self.profile_btn_style)
+
+            uf_active = bool(
+                self.parent_window
+                and hasattr(self.parent_window, "is_uf_profile_active")
+                and self.parent_window.is_uf_profile_active()
+            )
+            if uf_active:
+                self._dlg_btn_uf_profile.setText("Perfil UF ACTIVO")
+                self._dlg_btn_uf_profile.setStyleSheet(self.profile_btn_active_style)
+            else:
+                self._dlg_btn_uf_profile.setText("Perfil UF")
+                self._dlg_btn_uf_profile.setStyleSheet(self.profile_btn_style)
+
+        def _on_cond():
+            self._on_open_conductivity_profile()
+            _refresh_dialog_buttons()
+
+        def _on_uf():
+            self._on_open_uf_profile()
+            _refresh_dialog_buttons()
+
+        self._dlg_btn_conductivity_profile.clicked.connect(_on_cond)
+        self._dlg_btn_uf_profile.clicked.connect(_on_uf)
+        _refresh_dialog_buttons()
+
+        dlg_layout.addWidget(self._dlg_btn_conductivity_profile)
+        dlg_layout.addWidget(self._dlg_btn_uf_profile)
+
+        btn_close = QPushButton("Cerrar")
+        btn_close.setFixedHeight(58)
+        btn_close.setCursor(Qt.PointingHandCursor)
+        btn_close.setStyleSheet(
+            f"QPushButton {{ background-color: {close_bg}; color: {close_fg}; font-size: 20px; font-weight: bold; border-radius: 10px; border: none; }}"
+        )
+        btn_close.clicked.connect(dialog.close)
+        dlg_layout.addWidget(btn_close)
+
+        dialog.resize(420, 340)
+        try:
+            dialog.exec()
+        finally:
+            self._dlg_btn_conductivity_profile = None
+            self._dlg_btn_uf_profile = None
+
     def _on_open_conductivity_profile(self):
         if not self.parent_window:
             return
@@ -1283,17 +1404,18 @@ class DialysisScreen(QWidget):
             self._refresh_conductivity_profile_button()
 
     def _refresh_conductivity_profile_button(self):
-        if not hasattr(self, "btn_conductivity_profile"):
+        btn = getattr(self, "_dlg_btn_conductivity_profile", None)
+        if btn is None:
             return
         is_active = False
         if self.parent_window and hasattr(self.parent_window, "is_conductivity_profile_active"):
             is_active = bool(self.parent_window.is_conductivity_profile_active())
         if is_active:
-            self.btn_conductivity_profile.setText("Perfil Na+ ACTIVO")
-            self.btn_conductivity_profile.setStyleSheet(self.profile_btn_active_style)
+            btn.setText("Perfil Na+ ACTIVO")
+            btn.setStyleSheet(self.profile_btn_active_style)
         else:
-            self.btn_conductivity_profile.setText("Perfil Na+")
-            self.btn_conductivity_profile.setStyleSheet(self.profile_btn_style)
+            btn.setText("Perfil Na+")
+            btn.setStyleSheet(self.profile_btn_style)
 
     def _on_open_uf_profile(self):
         if not self.parent_window:
@@ -1313,17 +1435,18 @@ class DialysisScreen(QWidget):
             self._refresh_uf_profile_button()
 
     def _refresh_uf_profile_button(self):
-        if not hasattr(self, "btn_uf_profile"):
+        btn = getattr(self, "_dlg_btn_uf_profile", None)
+        if btn is None:
             return
         is_active = False
         if self.parent_window and hasattr(self.parent_window, "is_uf_profile_active"):
             is_active = bool(self.parent_window.is_uf_profile_active())
         if is_active:
-            self.btn_uf_profile.setText("Perfil UF ACTIVO")
-            self.btn_uf_profile.setStyleSheet(self.profile_btn_active_style)
+            btn.setText("Perfil UF ACTIVO")
+            btn.setStyleSheet(self.profile_btn_active_style)
         else:
-            self.btn_uf_profile.setText("Perfil UF")
-            self.btn_uf_profile.setStyleSheet(self.profile_btn_style)
+            btn.setText("Perfil UF")
+            btn.setStyleSheet(self.profile_btn_style)
 
     def _set_uf_values_enabled(self, enabled: bool):
         for lbl in (
@@ -1335,12 +1458,11 @@ class DialysisScreen(QWidget):
             if lbl is not None:
                 lbl.setEnabled(enabled)
                 lbl.setCursor(Qt.PointingHandCursor if enabled else Qt.ArrowCursor)
-        for btn in (
-            getattr(self, "btn_conductivity_profile", None),
-            getattr(self, "btn_uf_profile", None),
-        ):
-            if btn is not None:
-                btn.setEnabled(enabled)
+        btn_profiles = self.action_buttons.get("PERFILES")
+        if btn_profiles is not None:
+            btn_profiles.setEnabled(enabled)
+            tokens = ThemeManager.get_tokens()
+            btn_profiles.setStyleSheet(self._button_style(tokens["nav_btn_bg"], enabled))
 
     def _set_blood_flow_buttons_enabled(self, enabled: bool):
         if hasattr(self, "bfr_value") and self.bfr_value is not None:

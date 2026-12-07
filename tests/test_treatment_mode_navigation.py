@@ -274,7 +274,7 @@ def test_dialysis_screen_end_therapy_button_and_gemma_states(qapp):
     parent = DummyParent()
     screen = DialysisScreen(parent=parent)
     btn_end = screen.action_buttons["FINALIZAR\nTERAPIA"]
-    btn_silence = screen.action_buttons["SILENCIAR \n ALARMA"]
+    btn_silence = screen.action_buttons["SILENCIAR\nALARMA"]
     assert btn_end.height() == 78
     assert btn_end.height() == btn_silence.height()
     assert btn_end.property("color_role") == "#DD2911"
@@ -578,7 +578,7 @@ def test_blood_pump_toggle_moved_to_dialysis_screen(qapp):
     assert not hasattr(tc, "_update_bloop_pump_controls_state")
     assert hasattr(tc, "btn_history")
     assert hasattr(tc, "btn_close")
-    assert hasattr(tc, "btn_filter_fill")
+    assert tc.lbl_title.text() == "Resumen de la terapia"
 
     dialysis = DialysisScreen(parent=parent, values_dict=parent.current_values)
     assert dialysis.lbl_blood_pump_title.text() == "Bomba de sangre"
@@ -872,19 +872,34 @@ def test_dialysis_conductivity_dialysate_flow_profiles_and_ptm_gauge(qapp):
     ds.update_values(parent.current_values)
 
     assert ds.cond_val.text() == "14.17 mS/cm"
-    assert ds.btn_conductivity_profile.text() == "Perfil Na+"
-    assert ds.btn_uf_profile.text() == "Perfil UF ACTIVO"
+    assert not hasattr(ds, "btn_conductivity_profile")
+    assert not hasattr(ds, "btn_uf_profile")
     assert not hasattr(ds, "tmp_val")
+    assert "REINFUNDIR" in ds.action_buttons
+    assert not ds.action_buttons["REINFUNDIR"].isEnabled()
+    assert "PERFILES" in ds.action_buttons
+    assert "RESUMEN\nTERAPIA" in ds.action_buttons
+    assert "INICIO DE\nCEBADO" in ds.action_buttons
+    assert "SILENCIAR\nALARMA" in ds.action_buttons
+
+    def fake_profiles_exec():
+        dlg = ds._dlg_btn_conductivity_profile.parentWidget()
+        assert ds._dlg_btn_conductivity_profile.text() == "Perfil Na+"
+        assert ds._dlg_btn_uf_profile.text() == "Perfil UF ACTIVO"
+        close_btns = [b for b in dlg.findChildren(QPushButton) if b.text() == "Cerrar"]
+        assert len(close_btns) == 1
+        close_btns[0].click()
+        return 1
+
+    with patch.object(QDialog, "exec", side_effect=fake_profiles_exec):
+        ds._open_profiles_dialog()
+
     for lbl in (ds.cond_val, ds.dfr_val_label, ds.uf_rate_val, ds.uf_rem_val, ds.ktv_val):
         assert "font-size: 42px" in lbl.styleSheet()
         assert "font-weight: bold" in lbl.styleSheet()
     assert "font-size: 78px" in ds.temp_value.styleSheet()
     assert "font-size: 78px" in ds.uf_goal_val.styleSheet()
     assert "font-size: 110px" in ds.bfr_value.styleSheet()
-    dialysate_layout = ds.dialysate_card.layout()
-    assert dialysate_layout.itemAt(dialysate_layout.count() - 1).widget() is ds.btn_conductivity_profile
-    uf_layout = ds.uf_card.layout()
-    assert uf_layout.itemAt(3).widget() is ds.btn_uf_profile
 
     sent = []
     ds.request_setpoint_change.connect(lambda tag, val: sent.append((tag, val)))
@@ -949,3 +964,53 @@ def test_dialysis_conductivity_dialysate_flow_profiles_and_ptm_gauge(qapp):
     parent.current_values["CALC_PTM"] = 125.0
     side._update_gauges()
     assert parent.dialysate_temp_gauge.val == 125.0
+
+
+def test_therapy_summary_screen_fields_and_completion_banner(qapp):
+    from gui.therapy.therapy_config_screenV2 import TherapyConfigScreen
+
+    class DummyParent(QWidget):
+        def __init__(self):
+            super().__init__()
+            self.current_values = {}
+            self.state = MagicMock()
+            self.state.current_phase = TreatmentPhase.IDLE
+            self.state.current_gemma_state = GemmaState.A1
+            self.treatment_controller = MagicMock()
+            self.treatment_controller.therapy_finished_by_time = False
+            self.treatment_controller.therapy_records_closed = False
+            self.treatment_controller.get_elapsed_seconds.return_value = 0
+            self.show_history_screen = MagicMock()
+            self.show_dialysis_screen = MagicMock()
+
+    parent = DummyParent()
+    summary = TherapyConfigScreen(parent=parent, values_dict=parent.current_values)
+    assert summary.lbl_title.text() == "Resumen de la terapia"
+    assert not summary.lbl_completed_banner.isVisible()
+    for lbl in summary._summary_value_labels.values():
+        assert lbl.text() == "—"
+
+    # Terapia concluida con datos reales
+    parent.state.current_gemma_state = GemmaState.A4
+    parent.treatment_controller.therapy_finished_by_time = True
+    parent.treatment_controller.get_elapsed_seconds.return_value = 3600  # 60 min
+    summary.update_values({
+        "ultraFilterCycleCount": 100,
+        "heparineTherapyHours": 3,
+        "heparineTherapyMinutes": 0,
+        "bloodFlowVariableData": 300.0,
+        "balanceChamberSetTiming": 3.55,
+        "dialyTempIFProcessData": 36.8,
+        "dialyCondVariableData": 14.20,
+        "ktv_acumulado": 1.15,
+        "ktv_projectado": 1.45,
+        "heparineTherapyDosage": 2.5,
+    })
+    assert not summary.lbl_completed_banner.isHidden()
+    assert summary._summary_value_labels["effective_time"].text() == "01:00:00"
+    assert summary._summary_value_labels["programmed_time"].text() == "03:00:00"
+    assert summary._summary_value_labels["blood_treated"].text() == "18.00 L"
+    assert summary._summary_value_labels["qb"].text() == "300 mL/min"
+    assert summary._summary_value_labels["ktv"].text() == "1.15"
+    assert summary._summary_value_labels["heparin_total"].text() == "2.50 mL"
+    assert summary._summary_value_labels["sodium"].text() == "—"

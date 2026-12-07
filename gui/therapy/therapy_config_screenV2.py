@@ -2,19 +2,17 @@
 # Pantalla de configuración de parámetros de terapia (sin selección de modo)
 
 from PySide6.QtWidgets import (
-    QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, 
+    QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
     QGridLayout, QFrame, QSizePolicy
 )
 from PySide6.QtCore import Qt, Signal, QDateTime, QEvent
-from pyqtgraph import colors
 
-
-from gui.components.numpad_modal import NumpadDialog
-from gui.components.time_numpad_modal import TimeNumpadDialog
 from gui.components.ui_components import ClickableLineEdit
 from gui.theme_manager import ThemeManager
-from logic.calculos import convertir_flujo_a_ciclos, convertir_litros_h_a_ml_min
+from logic.calculos import convertir_ciclos_a_flujo
+from logic.uf_volume import litros_removidos
 from core.state_manager import TreatmentPhase
+from utilities.platform_runtime import safe_float, safe_int
 
 import logging
 logger = logging.getLogger(__name__)
@@ -123,62 +121,88 @@ class TherapyConfigScreen(QWidget):
         )
 
         # ==================== LAYOUT PRINCIPAL ====================
-        main_layout = QGridLayout(self)
+        main_layout = QVBoxLayout(self)
         main_layout.setSpacing(16)
         main_layout.setContentsMargins(18, 18, 18, 18)
 
-        # ===================== CARD 1: Llenado de Filtro =====================
-        filter_card = QFrame()
-        filter_card.setObjectName("card")
-        filter_layout = QVBoxLayout(filter_card)
-        filter_layout.setContentsMargins(20, 20, 20, 20)
-        filter_layout.setSpacing(18)
+        # ===================== CARD PRINCIPAL: RESUMEN =====================
+        summary_card = QFrame()
+        summary_card.setObjectName("card")
+        summary_layout = QVBoxLayout(summary_card)
+        summary_layout.setContentsMargins(24, 20, 24, 20)
+        summary_layout.setSpacing(14)
 
-        title = QLabel("")
-        title.setObjectName("card_title")
-        filter_layout.addWidget(title)
+        self.lbl_title = QLabel("Resumen de la terapia")
+        self.lbl_title.setObjectName("card_title")
+        summary_layout.addWidget(self.lbl_title)
 
-        # Crear botón
-        self.btn_filter_fill = PushbuttonEvent("START", self)
+        self.lbl_completed_banner = QLabel("Terapia concluida correctamente")
+        self.lbl_completed_banner.setAlignment(Qt.AlignCenter)
+        self.lbl_completed_banner.setVisible(False)
+        summary_layout.addWidget(self.lbl_completed_banner)
 
-        btn_layout2 = QHBoxLayout()
-        btn_layout2.setSpacing(15)
+        self._summary_value_labels = {}
+        summary_grid = QGridLayout()
+        summary_grid.setHorizontalSpacing(24)
+        summary_grid.setVerticalSpacing(12)
 
-        self.btn_filter_fill.setFixedSize(btn_w, btn_h)
-        self.btn_filter_fill.setStyleSheet(self.style_enabled)
-        self.btn_filter_fill.pressed.connect(self._start_filter_fill)
+        summary_items = [
+            ("uf_final", "Ultrafiltración final:"),
+            ("effective_time", "Tiempo efectivo:"),
+            ("programmed_time", "Tiempo programado:"),
+            ("blood_treated", "Sangre tratada:"),
+            ("qb", "Flujo de sangre (Qb):"),
+            ("qd", "Flujo de diálisis (Qd):"),
+            ("sodium", "Sodio:"),
+            ("temperature", "Temperatura del dializador:"),
+            ("conductivity", "Conductividad:"),
+            ("ktv", "Kt/V alcanzado:"),
+            ("heparin_total", "Total de heparina:"),
+        ]
 
-        btn_layout2.addWidget(self.btn_filter_fill)
-        filter_layout.addLayout(btn_layout2)
-        filter_layout.addStretch(1)
+        for idx, (key, label_text) in enumerate(summary_items):
+            row = idx // 2
+            col_offset = (idx % 2) * 2
+            lbl_name = QLabel(label_text)
+            self._field_labels.append(lbl_name)
+            lbl_val = QLabel("—")
+            lbl_val.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+            self._summary_value_labels[key] = lbl_val
+            summary_grid.addWidget(lbl_name, row, col_offset)
+            summary_grid.addWidget(lbl_val, row, col_offset + 1)
+
+        summary_grid.setColumnStretch(0, 1)
+        summary_grid.setColumnStretch(1, 1)
+        summary_grid.setColumnStretch(2, 1)
+        summary_grid.setColumnStretch(3, 1)
+        summary_layout.addLayout(summary_grid)
+        summary_layout.addStretch(1)
 
         nav_row = QHBoxLayout()
         nav_row.setSpacing(15)
+        nav_row.addStretch(1)
         self.btn_history = QPushButton("Historial")
-        self.btn_history.setFixedHeight(56)
+        self.btn_history.setFixedSize(220, 56)
         if self.parent_window and hasattr(self.parent_window, "show_history_screen"):
             self.btn_history.clicked.connect(self.parent_window.show_history_screen)
 
         self.btn_close = QPushButton("Cerrar")
-        self.btn_close.setFixedHeight(56)
+        self.btn_close.setFixedSize(220, 56)
         if self.parent_window and hasattr(self.parent_window, "show_dialysis_screen"):
             self.btn_close.clicked.connect(self.parent_window.show_dialysis_screen)
 
         nav_row.addWidget(self.btn_history)
         nav_row.addWidget(self.btn_close)
-        filter_layout.addLayout(nav_row)
+        summary_layout.addLayout(nav_row)
 
-        main_layout.addWidget(filter_card, 0, 0)
-
-        # Distribución
-        main_layout.setColumnStretch(0, 1)
-        main_layout.setRowStretch(0, 1)
+        main_layout.addWidget(summary_card)
 
         try:
             ThemeManager.instance().theme_changed.connect(lambda _t: self._apply_theme_styles())
         except Exception:
             pass
         self._apply_theme_styles()
+        self.refresh_summary()
 
     def _on_theme_changed(self, _theme_name: str):
         self._apply_theme_styles()
@@ -194,9 +218,19 @@ class TherapyConfigScreen(QWidget):
         accent = t.get("accent", "#3b82f6")
         btn_bg = t.get("btn_primary_bg", "#0f172a")
 
-        label_style = f"font-family: 'Segoe UI', Arial, sans-serif; font-size: 26px; color: {text_secondary}; font-weight: 600;"
+        label_style = f"font-family: 'Segoe UI', Arial, sans-serif; font-size: 22px; color: {text_secondary}; font-weight: 600;"
         for lbl in self._field_labels:
             lbl.setStyleSheet(label_style)
+
+        val_style = f"font-family: {self.input_font_family}; font-size: 24px; color: {text_primary}; font-weight: bold;"
+        for lbl_val in getattr(self, "_summary_value_labels", {}).values():
+            lbl_val.setStyleSheet(val_style)
+
+        if hasattr(self, "lbl_completed_banner"):
+            self.lbl_completed_banner.setStyleSheet(
+                "background-color: #16a34a; color: #ffffff; font-size: 20px; font-weight: bold; "
+                "border-radius: 10px; padding: 10px 16px;"
+            )
 
         input_style = f"""
             ClickableLineEdit {{
@@ -401,13 +435,127 @@ class TherapyConfigScreen(QWidget):
             widget.setText(f"{hours:02d}:{minutes:02d}")
 
     def update_values(self, new_values: dict):
-        """Actualiza los valores y estado de la pantalla"""
-
+        """Actualiza los valores del resumen y estado de la pantalla."""
         self.current_values = new_values
-        self.current_values.get("dialyFilterFillButton", 0.0)
+        self.refresh_summary()
 
         if hasattr(self, 'parent_window') and hasattr(self.parent_window, 'state'):
             self.update_state(self.parent_window.state.current_phase)
+
+    def refresh_summary(self):
+        """Actualiza los campos del Resumen de la terapia desde current_values y reloj."""
+        values = self.current_values or {}
+        labels = getattr(self, "_summary_value_labels", {})
+        if not labels:
+            return
+
+        # 1. Banner de terapia concluida correctamente
+        ctrl = getattr(self.parent_window, "treatment_controller", None)
+        gemma_state = getattr(getattr(self.parent_window, "state", None), "current_gemma_state", None)
+        gemma_code = getattr(gemma_state, "code", None)
+        is_finished = bool(
+            getattr(ctrl, "therapy_finished_by_time", False)
+            or getattr(ctrl, "therapy_records_closed", False)
+            or gemma_code in ("A2", "A4")
+        )
+        if hasattr(self, "lbl_completed_banner"):
+            self.lbl_completed_banner.setVisible(is_finished)
+
+        # 2. Ultrafiltración final (mL) desde UF removida
+        if "ultraFilterCycleCount" in values and values.get("ultraFilterCycleCount") is not None:
+            pulses = safe_int(values.get("ultraFilterCycleCount"), 0)
+            uf_ml = litros_removidos(pulses) * 1000.0
+            labels["uf_final"].setText(f"{uf_ml:.0f} mL")
+        else:
+            labels["uf_final"].setText("—")
+
+        # 3. Tiempo efectivo y programado
+        elapsed_sec = None
+        if ctrl is not None and hasattr(ctrl, "get_elapsed_seconds"):
+            sec = ctrl.get_elapsed_seconds()
+            if sec is not None and sec > 0:
+                elapsed_sec = int(sec)
+        if elapsed_sec is not None:
+            labels["effective_time"].setText(
+                f"{elapsed_sec // 3600:02d}:{(elapsed_sec % 3600) // 60:02d}:{elapsed_sec % 60:02d}"
+            )
+        else:
+            labels["effective_time"].setText("—")
+
+        if "heparineTherapyHours" in values or "heparineTherapyMinutes" in values:
+            prog_h = safe_int(values.get("heparineTherapyHours", 0), 0)
+            prog_m = safe_int(values.get("heparineTherapyMinutes", 0), 0)
+            if prog_h > 0 or prog_m > 0:
+                labels["programmed_time"].setText(f"{prog_h:02d}:{prog_m:02d}:00")
+            else:
+                labels["programmed_time"].setText("—")
+        else:
+            labels["programmed_time"].setText("—")
+
+        # 4. Flujo de sangre (Qb) y sangre tratada (L)
+        raw_qb = values.get("bloodFlowVariableData")
+        if raw_qb is None:
+            raw_qb = values.get("bloodFlowControlSetPoint")
+        qb_val = safe_float(raw_qb, 0.0) if raw_qb is not None else None
+        if qb_val is not None:
+            labels["qb"].setText(f"{qb_val:.0f} mL/min")
+        else:
+            labels["qb"].setText("—")
+
+        if qb_val is not None and qb_val > 0 and elapsed_sec is not None and elapsed_sec > 0:
+            blood_liters = (qb_val * (elapsed_sec / 60.0)) / 1000.0
+            labels["blood_treated"].setText(f"{blood_liters:.2f} L")
+        else:
+            labels["blood_treated"].setText("—")
+
+        # 5. Flujo de diálisis (Qd)
+        raw_qd = values.get("balanceChamberSetTiming")
+        if raw_qd is not None:
+            qd_num = safe_float(raw_qd, 0.0)
+            qd_flow = convertir_ciclos_a_flujo(qd_num) if 0.0 < qd_num < 50.0 else qd_num
+            labels["qd"].setText(f"{qd_flow:.0f} mL/min")
+        else:
+            labels["qd"].setText("—")
+
+        # 6. Sodio (solo si ya existe un valor de sodio o de perfil)
+        raw_na = values.get("dialySodiumSetPoint") or values.get("sodium") or values.get("na")
+        cond_prof = getattr(self.parent_window, "conductivity_profile", None)
+        if raw_na is not None:
+            labels["sodium"].setText(f"{safe_float(raw_na, 0.0):.1f} mEq/L")
+        elif cond_prof is not None and getattr(cond_prof, "enabled", False):
+            labels["sodium"].setText(
+                f"{getattr(cond_prof, 'start_conductivity', 0.0):.2f}–{getattr(cond_prof, 'end_conductivity', 0.0):.2f} mS/cm"
+            )
+        else:
+            labels["sodium"].setText("—")
+
+        # 7. Temperatura del dializador
+        raw_temp = values.get("dialyTempIFProcessData")
+        if raw_temp is not None:
+            labels["temperature"].setText(f"{safe_float(raw_temp, 0.0):.1f} °C")
+        else:
+            labels["temperature"].setText("—")
+
+        # 8. Conductividad
+        raw_cond = values.get("dialyCondVariableData")
+        if raw_cond is not None:
+            labels["conductivity"].setText(f"{safe_float(raw_cond, 0.0):.2f} mS/cm")
+        else:
+            labels["conductivity"].setText("—")
+
+        # 9. Kt/V alcanzado (acumulado, no proyectado)
+        raw_ktv = values.get("ktv_acumulado")
+        if raw_ktv is not None:
+            labels["ktv"].setText(f"{safe_float(raw_ktv, 0.0):.2f}")
+        else:
+            labels["ktv"].setText("—")
+
+        # 10. Total de heparina (dosis calculada)
+        raw_hep = values.get("heparineTherapyDosage")
+        if raw_hep is not None:
+            labels["heparin_total"].setText(f"{safe_float(raw_hep, 0.0):.2f} mL")
+        else:
+            labels["heparin_total"].setText("—")
         
 
 
@@ -580,24 +728,14 @@ class TherapyConfigScreen(QWidget):
             self.btn_uf_profile.setStyleSheet(self.profile_btn_style)
 
     def update_state(self, phase: TreatmentPhase):
-        """Actualiza el estado de botones de bomba de sangre y deja el resto habilitado."""
-        treatment_mode = int(self.current_values.get("treatmentModeSelection", 0))
-        status_code = int(self.current_values.get("primingProcessStatus", 0))
-
-        logger.debug(f"TherapyConfigScreen - update_state: Phase={phase.name}, Status={status_code}")
-
-        # ==================== BOTÓN LLENADO DE FILTRO ====================
-        if phase == TreatmentPhase.PREPARING and status_code == 7:
-            self._update_filter_fill_button_state(True)   # Solo se habilita en estado 7
-        else:
-            self._update_filter_fill_button_state(False)
+        """Actualiza el resumen según la fase del tratamiento."""
+        self.refresh_summary()
 
     def update_gemma_state(self, gemma_state):
-        """Bloquea edición clínica en estados GEMMA PZ/F3/D1/D2/A5."""
-        return
-
-   
+        """Actualiza el resumen según el estado GEMMA."""
+        self.refresh_summary()
 
     def showEvent(self, event):
         super().showEvent(event)
+        self.refresh_summary()
         self.setFocus()

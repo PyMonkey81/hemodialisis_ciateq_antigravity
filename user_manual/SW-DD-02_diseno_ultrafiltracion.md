@@ -1,0 +1,42 @@
+# SW-DD-02 · Diseño detallado: Ultrafiltración y perfil UF
+
+| Campo | Valor |
+| :--- | :--- |
+| **Proyecto** | Máquina de hemodiálisis — interfaz de terapia (Yeztli) |
+| **Documento** | `SW-DD-02` Diseño de unidad Clase C: Ultrafiltración |
+| **Revisión** | 00 |
+| **Fecha** | 03 de diciembre de 2026 |
+| **Versión de software** | 2.30.4 |
+| **Clasificación** | Clase C (IEC 62304 §5.4) |
+
+## 1. Objeto y alcance
+
+Describir el diseño de control, límites clínicos, conversiones de unidades y perfiles de ultrafiltración (UF) de la interfaz de terapia.
+
+## 2. Documentos y módulos de código asociados
+
+- **Cálculos y conversiones:** `logic/calculos.py` (`convertir_litros_h_a_ml_min`, `convertir_ml_min_a_litros_h`, `calcular_tasa_uf_desde_objetivo`, `calculo_ptm`)
+- **Volumen removido:** `logic/uf_volume.py` (`litros_removidos`)
+- **Modelo de perfil UF:** `logic/uf_profile.py` (`UFProfile`)
+- **Coordinador de perfiles:** `gui/therapy/profile_coordinator.py` (`set_uf_profile`, `disable_uf_profile`, `can_configure_uf_profile`)
+- **Pantalla de diálisis:** `gui/therapy/dialysis_screenV2.py` (`_open_uf_goal_numpad`, `_open_uf_rate_numpad`)
+- **Pantalla de perfil UF (modal):** `gui/therapy/uf_profile_screen.py` (`UFProfileScreen`)
+- **Pruebas asociadas:** `tests/test_uf_profile_fix.py`, `tests/test_uf_removed_is_pulse_count.py`, `tests/test_treatment_mode_navigation.py`
+
+## 3. Reglas de diseño y seguridad (Clase C)
+
+1. **Límite máximo de tasa UF (`RS-04`):**
+   - La tasa de ultrafiltración programable por el operador no excede `2.00 L/h`. Valores superiores se rechazan sin escribirse al tag `ultraFilterPumpSpeed`.
+2. **Conversión clínica:**
+   - La interfaz opera en `L/h` (`step=0.1` en `NumpadDialog`) y convierte a `mL/min` mediante `convertir_litros_h_a_ml_min` antes de emitir `ultraFilterPumpSpeed`.
+   - Al editar `Objetivo Total UF (L)` (`step=0.1`), `calcular_tasa_uf_desde_objetivo` recalcula la tasa necesaria según el tiempo de terapia restante/programado.
+3. **Volumen removido y PTM:**
+   - `litros_removidos(ultraFilterCycleCount)` calcula la UF removida acumulada.
+   - `calculo_ptm(...)` alimenta `CALC_PTM`, mostrado en la barra lateral derecha (`gui/shell/side_indicators.py`, escala `0..400 mmHg`).
+4. **Perfil de UF:**
+   - Soporta modos `NONE`, `LINEAR`, `STEP` y `EXP` sobre 6 segmentos. Se abre en diálogo modal desde `DialysisScreen` previa validación de `can_configure_uf_profile()`.
+
+## 4. Interfaces de entrada/salida
+
+- **Entradas:** `ultraFilterPumpSpeed`, `ultraFilterCycleCount`, `heparineTherapyHours`, `heparineTherapyMinutes`, presiones arterial/venosa/dializado.
+- **Salidas:** `ultraFilterPumpSpeed` (en `mL/min`), estado activo de perfil en `DialysisScreen` (`Perfil UF` / `Perfil UF ACTIVO`).

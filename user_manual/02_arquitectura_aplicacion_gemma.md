@@ -87,9 +87,16 @@ El gestor centralizado `AppStateManager` mantiene `current_gemma_state: GemmaSta
   - 5 toques seguidos (< 2 s entre toques) sobre `"Yeztli"` abren `NumpadDialog`; bloqueado en `F1`, `D3`, `A3` (`RUNNING`/`PAUSED`).
   - Lee `config/service_access.json` (`"code"`, por defecto `"2300"`). Con código correcto emite `service_access_granted` → `show_options_screen()` (`A1 → F4`).
 - **Pantallas con `update_gemma_state(gemma_state)` (`gui/screen_state_manager.py`):**
-  - `dialysis_screenV2.py`: flujo de sangre táctil (`bfr_value` + `"−"`/`"+"` de 50 mL/min) y objetivo/tasa de UF táctiles (`uf_goal_val`, `uf_rate_val`), deshabilitados en `PZ`, `F3`, `D1`, `D2`, `A5`.
-  - `therapy_config_screenV2.py`, `heparin_config_screenV2.py`, `ktv_screen.py`, `conductivity_profile_screen.py`, `uf_profile_screen.py`, `cleaning_screen.py`, `maintenance_screen.py`.
-- **Modales tematizados (`gui/components/`):** `numpad_modal.py`, `keyboard_modal.py`, `treatment_mode_modal.py`, `therapy_time_modal.py` usan `ThemeManager.get_tokens()`.
+  - `dialysis_screenV2.py`:
+    - *Circuito de Sangre:* flujo sanguíneo táctil (`bfr_value`, `step=50`), botones `"−"`/`"+"` de 50 mL/min y botón `Encender`/`Detener` bomba de sangre.
+    - *Circuito Dializador:* temperatura táctil (`temp_value`, `step=1`, `allow_decimal=False` sobre `dialyTempControlSetPoint`), flujo dializado táctil (`dfr_val_label`, `step=50`, conversión ciclos ↔ mL/min sobre `balanceChamberSetTiming`), conductividad táctil (`cond_val`, `step=0.1` sobre `dialyCondControlSetPoint` manteniendo lectura `dialyCondVariableData` con 2 decimales) y botón `Perfil Na+` / `Perfil Na+ ACTIVO`.
+    - *Ultrafiltración (UF):* objetivo (`uf_goal_val`, `step=0.1`), tasa (`uf_rate_val`, `step=0.1`), botón `Perfil UF` / `Perfil UF ACTIVO`, UF removida (`uf_rem_val`) y Kt/V acumulado (`ktv_val`).
+    - *Signos Vitales:* P.A., FC, SpO₂, botón `MEDIR AHORA` arriba y `HISTORIAL` / `LÍMITES` abajo.
+    - Controles bloqueados en `PZ`, `F3`, `D1`, `D2`, `A5`.
+  - `gui/shell/side_indicators.py`: barra izquierda (`ART`, `VEN`) y barra derecha (`PTM` `0..400 mmHg` alimentado por `CALC_PTM` y `COND.` alimentado por `dialyCondVariableData`).
+  - `gui/shell/main_shell.py` (`_open_stack_widget_modal`): `heparin_config_screenV2.py` (`Heparina`), `conductivity_profile_screen.py` (`Perfil Na+`) y `uf_profile_screen.py` (`Perfil UF`) se abren como `QDialog` modales sin marco centrados sobre Diálisis y regresan a su índice original en `screen_stack` al cerrar.
+  - `therapy_config_screenV2.py` (llenado de filtro, `Historial` y `Cerrar`), `nibp_config_screen.py` (*Configuración de dispositivos*: Baumanómetro + frecuencia automática `Kt/V` + guardado en `config/devices_config.json`), `ktv_screen.py`, `cleaning_screen.py`, `maintenance_screen.py`.
+- **Modales tematizados (`gui/components/`):** `numpad_modal.py` (con argumento opcional `step` para botones `+step`/`−step` y `allow_decimal`), `keyboard_modal.py`, `treatment_mode_modal.py`, `therapy_time_modal.py` usan `ThemeManager.get_tokens()`.
 
 ---
 
@@ -106,3 +113,4 @@ El gestor centralizado `AppStateManager` mantiene `current_gemma_state: GemmaSta
 | 2026-11-19 | Migración completa de sesiones, coordinadores, zona `PZ` y 8 pantallas a `GemmaState` | `gui/session/*.py`, `gui/shell/main_shell.py`, `gui/screen_state_manager.py`, `gui/therapy/*.py` |
 | 2026-11-19 | Flujo de sangre y UF táctiles en diálisis; modo de terapia y tiempos en popups del encabezado; paciente en encabezado y pie con reloj | `gui/therapy/dialysis_screenV2.py`, `gui/components/treatment_mode_modal.py`, `gui/components/therapy_time_modal.py`, `logic/calculos.py` |
 | 2026-11-20 | Acceso oculto a Servicio por 5 toques en `"Yeztli"` con código en `config/service_access.json` y log de `faulthandler` separado | `gui/therapy/main_screen.py`, `gui/shell/main_shell.py`, `main.py` |
+| 2026-12-03 | Diálisis directa (temp/Qd/cond/UF), perfiles Na+/UF y heparina modales, configuración de dispositivos (`devices_config.json`) y barra lateral PTM | `gui/therapy/dialysis_screenV2.py`, `gui/therapy/therapy_config_screenV2.py`, `gui/therapy/nibp_config_screen.py`, `gui/shell/main_shell.py`, `gui/shell/side_indicators.py` |
