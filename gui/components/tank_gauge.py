@@ -51,6 +51,44 @@ class TankGauge(QWidget):
         self.limit_high = float(high) if high is not None else None
         self.update()
 
+    def _sync_art_limits_to_system(self, win, low_val: float, high_val: float):
+        """Persiste bloodArteryPressureData, reenvía límites y actualiza la pantalla de alarmas."""
+        if not self.allow_limits_touch or win is None:
+            return
+        cfg_mgr = getattr(win, "config_manager", None)
+        if cfg_mgr is None:
+            return
+
+        cfg_mgr.set_limits("bloodArteryPressureData", low_val, high_val)
+        cfg_mgr.save_config()
+
+        if hasattr(win, "_emit_pressure_alarm_limits"):
+            ven_min, ven_max = cfg_mgr.get_limits("bloodVenousPressureData")
+            ptm_min, ptm_max = cfg_mgr.get_limits("CALC_PTM")
+            water_min, water_max = cfg_mgr.get_limits("dialyLineWaterPresData")
+            cond_min, cond_max = cfg_mgr.get_limits("dialyConductivityAlarm")
+            win._emit_pressure_alarm_limits(
+                low_val,
+                high_val,
+                ven_min,
+                ven_max,
+                ptm_min,
+                ptm_max,
+                water_min,
+                water_max,
+                cond_min,
+                cond_max,
+            )
+
+        alarm_scr = getattr(win, "alarm_config_limits_screen", None)
+        if alarm_scr is not None and hasattr(alarm_scr, "inputs"):
+            row = alarm_scr.inputs.get("bloodArteryPressureData")
+            if isinstance(row, dict):
+                if "min" in row and row["min"] is not None:
+                    row["min"].setText(f"{low_val:.1f}")
+                if "max" in row and row["max"] is not None:
+                    row["max"].setText(f"{high_val:.1f}")
+
     def mousePressEvent(self, event):
         if self.allow_limits_touch and event.button() == Qt.LeftButton:
             self._on_gauge_tapped()
@@ -58,20 +96,25 @@ class TankGauge(QWidget):
         super().mousePressEvent(event)
 
     def _on_gauge_tapped(self):
+        from gui.components.floating_message import FloatingMessage
+        from gui.components.numpad_modal import NumpadDialog
+        from gui.components.ui_components import ClickableLineEdit
+
         current = float(self.val or 0.0)
-        if current == 0.0:
-            self._prompt_manual_limits()
-            return
+        win = self.window()
 
         tokens = ThemeManager.get_tokens()
         is_mono = bool(tokens.get("monochrome", False))
         dialog_bg = tokens.get("bg_card", tokens.get("bg_main", "#ebebeb"))
         dialog_border = tokens.get("border_strong", tokens.get("border_card", "#9ca3af"))
         text_primary = tokens.get("text_primary", "#1e293b")
+        bg_input = tokens.get("bg_input", "#ffffff")
         btn_bg = tokens.get("bg_card_alt", "#D9E0E8") if is_mono else tokens.get("nav_btn_bg", "#0f172a")
         btn_fg = text_primary if is_mono else "#ffffff"
+        accept_bg = btn_bg if is_mono else tokens.get("success", "#16a34a")
+        cancel_bg = tokens.get("nav_btn_disabled", "#64748b")
 
-        dialog = QDialog(self.window())
+        dialog = QDialog(win)
         dialog.setWindowTitle(f"Límites {self.titulo.upper()}")
         dialog.setWindowFlags(Qt.FramelessWindowHint | Qt.Dialog)
         dialog.setModal(True)
@@ -84,90 +127,180 @@ class TankGauge(QWidget):
         """)
 
         layout = QVBoxLayout(dialog)
-        layout.setContentsMargins(20, 20, 20, 20)
-        layout.setSpacing(12)
+        layout.setContentsMargins(22, 22, 22, 22)
+        layout.setSpacing(14)
 
-        lbl = QLabel(f"Límites {self.titulo.upper()} (actual: {current:.0f} {self.unidad})")
-        lbl.setAlignment(Qt.AlignCenter)
-        lbl.setStyleSheet(
-            f"color: {text_primary}; font-size: 20px; font-weight: bold; background: transparent; border: none;"
+        lbl_title = QLabel(f"Límites {self.titulo.upper()}")
+        lbl_title.setAlignment(Qt.AlignCenter)
+        lbl_title.setStyleSheet(
+            f"color: {text_primary}; font-size: 22px; font-weight: bold; background: transparent; border: none;"
         )
-        layout.addWidget(lbl)
+        layout.addWidget(lbl_title)
 
-        btn_style = (
+        lbl_current = QLabel(f"Lectura actual: {current:.1f} {self.unidad}")
+        lbl_current.setAlignment(Qt.AlignCenter)
+        lbl_current.setStyleSheet(
+            f"color: {text_primary}; font-size: 18px; font-weight: 600; background: transparent; border: none;"
+        )
+        layout.addWidget(lbl_current)
+
+        input_style = f"""
+            ClickableLineEdit {{
+                background-color: {bg_input};
+                color: {text_primary};
+                border: 2px solid {dialog_border};
+                border-radius: 8px;
+                font-size: 22px;
+                font-weight: bold;
+                padding: 6px 10px;
+            }}
+        """
+
+        step_btn_style = (
             f"QPushButton {{ background-color: {btn_bg}; color: {btn_fg}; "
-            "font-size: 20px; font-weight: bold; border-radius: 10px; border: none; min-height: 58px; }}"
+            "font-size: 24px; font-weight: bold; border-radius: 8px; border: none; }"
         )
 
-        chosen_action = {"mode": None, "pct": 0.0}
-        for pct, label_txt in ((0.10, "±10 %"), (0.20, "±20 %"), (0.30, "±30 %")):
-            btn = QPushButton(label_txt)
-            btn.setStyleSheet(btn_style)
-            btn.clicked.connect(lambda _=False, p=pct: (chosen_action.update({"mode": "pct", "pct": p}), dialog.accept()))
-            layout.addWidget(btn)
+        def _step_field(field: ClickableLineEdit, delta: int):
+            txt = field.text().strip()
+            try:
+                base = int(round(float(txt))) if txt else 0
+            except ValueError:
+                base = 0
+            field.setText(str(base + delta))
 
-        btn_manual = QPushButton("Escribir mmHg")
-        btn_manual.setStyleSheet(btn_style)
-        btn_manual.clicked.connect(lambda: (chosen_action.update({"mode": "manual"}), dialog.accept()))
-        layout.addWidget(btn_manual)
+        def _make_limit_row(label_text: str, initial_val):
+            row = QHBoxLayout()
+            row.setSpacing(8)
+            lbl = QLabel(label_text)
+            lbl.setStyleSheet(
+                f"color: {text_primary}; font-size: 18px; font-weight: 600; background: transparent; border: none;"
+            )
+            btn_minus = QPushButton("−")
+            btn_minus.setFixedSize(54, 54)
+            btn_minus.setStyleSheet(step_btn_style)
 
-        btn_cancel = QPushButton("Cancelar")
-        btn_cancel.setStyleSheet(btn_style)
-        btn_cancel.clicked.connect(dialog.reject)
-        layout.addWidget(btn_cancel)
+            edit = ClickableLineEdit(f"{int(round(initial_val))}" if initial_val is not None else "")
+            edit.setReadOnly(True)
+            edit.setAlignment(Qt.AlignCenter)
+            edit.setFixedSize(120, 54)
+            edit.setStyleSheet(input_style)
 
-        dialog.resize(380, 420)
-        if dialog.exec() != QDialog.Accepted:
-            return
+            btn_plus = QPushButton("+")
+            btn_plus.setFixedSize(54, 54)
+            btn_plus.setStyleSheet(step_btn_style)
 
-        if chosen_action["mode"] == "pct":
-            delta = abs(current) * chosen_action["pct"]
-            low = round(current - delta)
-            high = round(current + delta)
+            btn_minus.clicked.connect(lambda: _step_field(edit, -10))
+            btn_plus.clicked.connect(lambda: _step_field(edit, 10))
+
+            row.addWidget(lbl)
+            row.addStretch()
+            row.addWidget(btn_minus)
+            row.addWidget(edit)
+            row.addWidget(btn_plus)
+            layout.addLayout(row)
+            return edit
+
+        input_high = _make_limit_row(f"Límite superior ({self.unidad}):", self.limit_high)
+        input_low = _make_limit_row(f"Límite inferior ({self.unidad}):", self.limit_low)
+
+        def _edit_field(field: ClickableLineEdit, field_title: str):
+            dlg_num = NumpadDialog(
+                dialog,
+                initial_value=field.text().strip(),
+                title=field_title,
+                allow_negative=True,
+                allow_decimal=False,
+            )
+            if dlg_num.exec():
+                field.setText(f"{int(round(float(dlg_num.get_value())))}")
+
+        input_high.clicked.connect(
+            lambda: _edit_field(input_high, f"Límite superior {self.titulo.upper()} ({self.unidad})")
+        )
+        input_low.clicked.connect(
+            lambda: _edit_field(input_low, f"Límite inferior {self.titulo.upper()} ({self.unidad})")
+        )
+
+        pct_row = QHBoxLayout()
+        pct_row.setSpacing(10)
+        pct_btn_style = (
+            f"QPushButton {{ background-color: {btn_bg}; color: {btn_fg}; "
+            "font-size: 18px; font-weight: bold; border-radius: 10px; border: none; min-height: 52px; }"
+            "QPushButton:disabled { background-color: #9ca3af; color: #e5e7eb; }"
+        )
+
+        def _apply_pct(pct: float):
+            if current == 0.0:
+                return
+            delta = abs(current) * pct
+            low = int(round(current - delta))
+            high = int(round(current + delta))
             if high <= low:
                 high = low + 1
-            self.set_pressure_limits(low, high)
-        elif chosen_action["mode"] == "manual":
-            self._prompt_manual_limits()
+            input_low.setText(str(low))
+            input_high.setText(str(high))
 
-    def _prompt_manual_limits(self):
-        from gui.components.numpad_modal import NumpadDialog
-        from gui.components.floating_message import FloatingMessage
+        for pct, label_txt in ((0.10, "±10 %"), (0.20, "±20 %"), (0.30, "±30 %")):
+            btn_pct = QPushButton(label_txt)
+            btn_pct.setStyleSheet(pct_btn_style)
+            btn_pct.setEnabled(current != 0.0)
+            btn_pct.clicked.connect(lambda _=False, p=pct: _apply_pct(p))
+            pct_row.addWidget(btn_pct, 1)
+        layout.addLayout(pct_row)
 
-        win = self.window()
-        init_high = f"{int(round(self.limit_high))}" if self.limit_high is not None else ""
-        dlg_high = NumpadDialog(
-            win,
-            initial_value=init_high,
-            title=f"Límite superior {self.titulo.upper()} ({self.unidad})",
-            allow_negative=True,
-            allow_decimal=False,
+        actions_row = QHBoxLayout()
+        actions_row.setSpacing(12)
+
+        btn_cancel = QPushButton("Cancelar")
+        btn_cancel.setFixedHeight(58)
+        btn_cancel.setStyleSheet(
+            f"QPushButton {{ background-color: {cancel_bg}; color: {btn_fg}; font-size: 20px; font-weight: bold; border-radius: 10px; border: none; }}"
         )
-        if not dlg_high.exec():
-            return
-        high_val = float(dlg_high.get_value())
+        btn_cancel.clicked.connect(dialog.reject)
 
-        init_low = f"{int(round(self.limit_low))}" if self.limit_low is not None else ""
-        dlg_low = NumpadDialog(
-            win,
-            initial_value=init_low,
-            title=f"Límite inferior {self.titulo.upper()} ({self.unidad})",
-            allow_negative=True,
-            allow_decimal=False,
+        btn_accept = QPushButton("Aceptar")
+        btn_accept.setFixedHeight(58)
+        btn_accept.setStyleSheet(
+            f"QPushButton {{ background-color: {accept_bg}; color: {btn_fg}; font-size: 20px; font-weight: bold; border-radius: 10px; border: none; }}"
         )
-        if not dlg_low.exec():
-            return
-        low_val = float(dlg_low.get_value())
 
-        if high_val <= low_val:
-            msg = "El límite superior debe ser mayor que el inferior."
-            if win is not None and hasattr(win, "show_warning_message"):
-                win.show_warning_message(msg, 4000)
-            else:
-                FloatingMessage(win or self).show_warning_message(msg, 4000)
-            return
+        def _on_accept():
+            try:
+                high_txt = input_high.text().strip()
+                low_txt = input_low.text().strip()
+                if not high_txt or not low_txt:
+                    raise ValueError("missing")
+                high_val = float(high_txt)
+                low_val = float(low_txt)
+            except ValueError:
+                msg = "Ingresa ambos límites antes de aceptar."
+                if win is not None and hasattr(win, "show_warning_message"):
+                    win.show_warning_message(msg, 4000)
+                else:
+                    FloatingMessage(dialog).show_warning_message(msg, 4000)
+                return
 
-        self.set_pressure_limits(low_val, high_val)
+            if high_val <= low_val:
+                msg = "El límite superior debe ser mayor que el inferior."
+                if win is not None and hasattr(win, "show_warning_message"):
+                    win.show_warning_message(msg, 4000)
+                else:
+                    FloatingMessage(dialog).show_warning_message(msg, 4000)
+                return
+
+            self.set_pressure_limits(low_val, high_val)
+            self._sync_art_limits_to_system(win, low_val, high_val)
+            dialog.accept()
+
+        btn_accept.clicked.connect(_on_accept)
+
+        actions_row.addWidget(btn_cancel, 1)
+        actions_row.addWidget(btn_accept, 1)
+        layout.addLayout(actions_row)
+
+        dialog.resize(520, 400)
+        dialog.exec()
 
     def setValue(self, valor):
         try:
@@ -198,12 +331,16 @@ class TankGauge(QWidget):
         painter.drawText(QRectF(0, 10, w, 34), Qt.AlignCenter, self.titulo.upper())
 
         # 3. Geometría del tanque
-        margin_x = 42
         margin_top = 48
         margin_bottom = 86
-        tank_x = float(margin_x)
+        if self.allow_limits_touch:
+            tank_x = 20.0
+            tank_w = float(max(36, w - 98))
+        else:
+            margin_x = 42
+            tank_x = float(margin_x)
+            tank_w = float(w - (margin_x * 2))
         tank_y = float(margin_top)
-        tank_w = float(w - (margin_x * 2))
         tank_h = float(h - margin_top - margin_bottom)
 
         if tank_h <= 10 or tank_w <= 10:
@@ -269,7 +406,10 @@ class TankGauge(QWidget):
         # 6b. Rayas y números de límites (solo si fueron elegidos)
         if self.limit_low is not None and self.limit_high is not None:
             limit_color = QColor("#f59e0b")
-            painter.setFont(QFont("Consolas", 10, QFont.Bold))
+            limit_font = QFont("Consolas")
+            limit_font.setPixelSize(18)
+            limit_font.setBold(True)
+            painter.setFont(limit_font)
             for lim_val in (self.limit_high, self.limit_low):
                 lim_clamped = max(self.min_val, min(self.max_val, lim_val))
                 lim_pct = (lim_clamped - self.min_val) / rango
@@ -278,7 +418,7 @@ class TankGauge(QWidget):
                 painter.drawLine(int(tank_x - 4), y_lim, int(tank_x + tank_w + 4), y_lim)
                 painter.setPen(QColor(tokens["text_primary"]))
                 painter.drawText(
-                    QRectF(tank_x + tank_w + 5.0, float(y_lim - 10), float(w - (tank_x + tank_w + 10)), 20.0),
+                    QRectF(tank_x + tank_w + 6.0, float(y_lim - 12), float(w - (tank_x + tank_w + 10)), 24.0),
                     Qt.AlignLeft | Qt.AlignVCenter,
                     f"{int(round(lim_val))}",
                 )

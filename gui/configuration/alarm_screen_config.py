@@ -496,6 +496,12 @@ class AlarmScreenConfig(QWidget):
         except (ValueError, KeyError) as e:
             logger.warning(f"Error leyendo valores de casillas para escribir alarmas: {e}")
 
+        art_gauge = getattr(self.parent_window, "arterial_pressure_gauge", None)
+        if art_gauge is not None and hasattr(art_gauge, "set_pressure_limits"):
+            lim_min, lim_max = self.config_manager.get_limits("bloodArteryPressureData")
+            if lim_min is not None and lim_max is not None:
+                art_gauge.set_pressure_limits(lim_min, lim_max)
+
         self.show_success_message("Configuración de alarmas guardada correctamente.", timeout_ms=2000)
 
     def restore_all_defaults(self):
@@ -553,7 +559,13 @@ class AlarmScreenConfig(QWidget):
 
         except (ValueError, KeyError) as e:
             logger.warning(f"Error leyendo valores de casillas para escribir alarmas en restore_all_defaults: {e}")
-        
+
+        art_gauge = getattr(self.parent_window, "arterial_pressure_gauge", None)
+        if art_gauge is not None and hasattr(art_gauge, "set_pressure_limits"):
+            lim_min, lim_max = self.config_manager.get_limits("bloodArteryPressureData")
+            if lim_min is not None and lim_max is not None:
+                art_gauge.set_pressure_limits(lim_min, lim_max)
+
         self.show_info_message("Todos los límites y niveles han sido restaurados a sus valores por defecto.", timeout_ms=2000)
 
     def clear_layout(self, layout):

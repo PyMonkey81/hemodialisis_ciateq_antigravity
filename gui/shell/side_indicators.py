@@ -41,6 +41,11 @@ class SideIndicators:
         self.window.arterial_pressure_gauge = TankGauge(
             "Art", -300, 400, "mmHg", "#dc2626", allow_limits_touch=True
         )
+        cfg_mgr = getattr(self.window, "config_manager", None)
+        if cfg_mgr is not None and hasattr(cfg_mgr, "get_limits"):
+            art_min, art_max = cfg_mgr.get_limits("bloodArteryPressureData")
+            if art_min is not None and art_max is not None:
+                self.window.arterial_pressure_gauge.set_pressure_limits(art_min, art_max)
         self.window.venous_pressure_gauge = TankGauge("Ven", -50, 400, "mmHg", "#1640f9")
         self.window.arterial_pressure_gauge.setFixedSize(180, 451)
         self.window.venous_pressure_gauge.setFixedSize(180, 452)

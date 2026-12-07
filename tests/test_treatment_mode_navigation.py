@@ -1259,47 +1259,101 @@ def test_art_gauge_scale_and_limits_and_waveform_legend(qapp):
     assert art.limit_high is None
     assert ven.allow_limits_touch is False
 
-    # Lectura 0 -> abre numpad directo; si superior <= inferior, avisa y no guarda
-    art.setValue(0.0)
-    with patch("gui.components.numpad_modal.NumpadDialog") as MockNumpad:
-        d1 = MagicMock()
-        d1.exec.return_value = 1
-        d1.get_value.return_value = -50
-        d2 = MagicMock()
-        d2.exec.return_value = 1
-        d2.get_value.return_value = -50
-        MockNumpad.side_effect = [d1, d2]
-        art._on_gauge_tapped()
-    win.show_warning_message.assert_called_once()
-    assert art.limit_low is None
-    assert art.limit_high is None
+    # Lectura 0 -> porcentajes deshabilitados; editar superior e inferior con numpad en la misma ventana
+    from gui.components.ui_components import ClickableLineEdit
 
-    # Superior > inferior -> guarda en memoria de sesión (incluye negativos)
-    with patch("gui.components.numpad_modal.NumpadDialog") as MockNumpad:
-        d1 = MagicMock()
-        d1.exec.return_value = 1
-        d1.get_value.return_value = 40
-        d2 = MagicMock()
-        d2.exec.return_value = 1
-        d2.get_value.return_value = -260
-        MockNumpad.side_effect = [d1, d2]
+    art.setValue(0.0)
+
+    def fake_zero_invalid_then_valid():
+        dlgs = [d for d in win.findChildren(QDialog) if "Límites ART" in d.windowTitle()]
+        dlg = dlgs[-1]
+        pct_btns = [b for b in dlg.findChildren(QPushButton) if "%" in b.text()]
+        assert len(pct_btns) == 3
+        assert all(not b.isEnabled() for b in pct_btns)
+        edits = dlg.findChildren(ClickableLineEdit)
+        assert len(edits) == 2
+        high_edit, low_edit = edits[0], edits[1]
+
+        with patch("gui.components.numpad_modal.NumpadDialog") as MockNumpad:
+            d1 = MagicMock()
+            d1.exec.return_value = 1
+            d1.get_value.return_value = -50
+            d2 = MagicMock()
+            d2.exec.return_value = 1
+            d2.get_value.return_value = -50
+            MockNumpad.side_effect = [d1, d2]
+            high_edit.clicked.emit()
+            low_edit.clicked.emit()
+
+        btn_accept = [b for b in dlg.findChildren(QPushButton) if b.text() == "Aceptar"][0]
+        btn_accept.click()
+        # No cierra ni guarda cuando superior <= inferior
+        win.show_warning_message.assert_called_once()
+        assert art.limit_low is None
+        assert art.limit_high is None
+
+        # Ahora con superior > inferior: 40 y -260
+        with patch("gui.components.numpad_modal.NumpadDialog") as MockNumpad:
+            d1 = MagicMock()
+            d1.exec.return_value = 1
+            d1.get_value.return_value = 40
+            d2 = MagicMock()
+            d2.exec.return_value = 1
+            d2.get_value.return_value = -260
+            MockNumpad.side_effect = [d1, d2]
+            high_edit.clicked.emit()
+            low_edit.clicked.emit()
+
+        btn_accept.click()
+        return QDialog.Accepted
+
+    with patch.object(QDialog, "exec", side_effect=fake_zero_invalid_then_valid):
         art._on_gauge_tapped()
     assert art.limit_high == 40.0
     assert art.limit_low == -260.0
     art.resize(180, 451)
     art.repaint()
 
-    # Con lectura != 0, ±10% propone banda fija y NO se recalcula al cambiar la presión
+    # Con lectura != 0, ±10% calcula dentro de la ventana sin cerrarla y Cancelar conserva lo previo
     art.setValue(-100.0)
 
-    def fake_pct_exec():
+    def fake_pct_cancel():
+        dlgs = [d for d in win.findChildren(QDialog) if "Límites ART" in d.windowTitle()]
+        dlg = dlgs[-1]
+        edits = dlg.findChildren(ClickableLineEdit)
+        high_edit, low_edit = edits[0], edits[1]
+        btn10 = [b for b in dlg.findChildren(QPushButton) if b.text() == "±10 %"][0]
+        btn10.click()
+        assert high_edit.text() == "-90"
+        assert low_edit.text() == "-110"
+        minus_btns = [b for b in dlg.findChildren(QPushButton) if b.text() == "−"]
+        plus_btns = [b for b in dlg.findChildren(QPushButton) if b.text() == "+"]
+        assert len(minus_btns) == 2
+        assert len(plus_btns) == 2
+        plus_btns[0].click()   # superior: -90 + 10 = -80
+        minus_btns[1].click()  # inferior: -110 - 10 = -120
+        assert high_edit.text() == "-80"
+        assert low_edit.text() == "-120"
+        btn_cancel = [b for b in dlg.findChildren(QPushButton) if b.text() == "Cancelar"][0]
+        btn_cancel.click()
+        return QDialog.Rejected
+
+    with patch.object(QDialog, "exec", side_effect=fake_pct_cancel):
+        art._on_gauge_tapped()
+    assert art.limit_high == 40.0
+    assert art.limit_low == -260.0
+
+    # Aceptar con ±10% guarda -110..-90 y no se recalcula al cambiar la presión
+    def fake_pct_accept():
         dlgs = [d for d in win.findChildren(QDialog) if "Límites ART" in d.windowTitle()]
         dlg = dlgs[-1]
         btn10 = [b for b in dlg.findChildren(QPushButton) if b.text() == "±10 %"][0]
         btn10.click()
+        btn_accept = [b for b in dlg.findChildren(QPushButton) if b.text() == "Aceptar"][0]
+        btn_accept.click()
         return QDialog.Accepted
 
-    with patch.object(QDialog, "exec", side_effect=fake_pct_exec):
+    with patch.object(QDialog, "exec", side_effect=fake_pct_accept):
         art._on_gauge_tapped()
     assert art.limit_low == -110.0
     assert art.limit_high == -90.0
@@ -1307,3 +1361,80 @@ def test_art_gauge_scale_and_limits_and_waveform_legend(qapp):
     art.setValue(-200.0)
     assert art.limit_low == -110.0
     assert art.limit_high == -90.0
+
+
+def test_art_gauge_syncs_with_alarm_config_manager_and_screen(qapp):
+    from PySide6.QtWidgets import QDialog, QGridLayout, QLineEdit
+    from gui.configuration.alarm_screen_config import AlarmScreenConfig
+    from gui.shell.side_indicators import SideIndicators
+
+    limits_store = {
+        "bloodArteryPressureData": (-120.0, 60.0),
+        "bloodVenousPressureData": (-20.0, 250.0),
+        "CALC_PTM": (-50.0, 300.0),
+        "dialyLineWaterPresData": (0.5, 2.5),
+        "dialyConductivityAlarm": (13.0, 15.0),
+    }
+
+    cfg_mgr = MagicMock()
+    cfg_mgr.get_limits.side_effect = lambda tag: limits_store[tag]
+    cfg_mgr.set_limits.side_effect = lambda tag, lo, hi: limits_store.__setitem__(tag, (lo, hi))
+    cfg_mgr.get_parameter_name.side_effect = lambda tag: tag
+    cfg_mgr.get_severity.return_value = "Critica"
+    cfg_mgr.get_default_severity_from_variables_map.return_value = "Critica"
+    cfg_mgr.get_default_limits_from_variables_map.return_value = (-100.0, 80.0)
+
+    win = QWidget()
+    win.main_layout = QGridLayout(win)
+    win.config_manager = cfg_mgr
+    win._emit_pressure_alarm_limits = MagicMock()
+    win.show_warning_message = MagicMock()
+
+    # Al abrir, la barra ART dibuja los límites guardados de bloodArteryPressureData
+    SideIndicators(win)
+    art = win.arterial_pressure_gauge
+    assert art.limit_low == -120.0
+    assert art.limit_high == 60.0
+
+    # Mock de alarm_config_limits_screen con fila bloodArteryPressureData
+    alarm_scr = MagicMock(spec=AlarmScreenConfig)
+    min_edit = QLineEdit("-120.0")
+    max_edit = QLineEdit("60.0")
+    alarm_scr.inputs = {"bloodArteryPressureData": {"min": min_edit, "max": max_edit}}
+    win.alarm_config_limits_screen = alarm_scr
+
+    # Al aceptar en la barra ART: guarda, emite _emit_pressure_alarm_limits y actualiza casillas
+    art.setValue(-100.0)
+
+    def fake_pct_accept():
+        dlgs = [d for d in win.findChildren(QDialog) if "Límites ART" in d.windowTitle()]
+        dlg = dlgs[-1]
+        btn20 = [b for b in dlg.findChildren(QPushButton) if b.text() == "±20 %"][0]
+        btn20.click()
+        btn_accept = [b for b in dlg.findChildren(QPushButton) if b.text() == "Aceptar"][0]
+        btn_accept.click()
+        return QDialog.Accepted
+
+    with patch.object(QDialog, "exec", side_effect=fake_pct_accept):
+        art._on_gauge_tapped()
+
+    cfg_mgr.set_limits.assert_called_with("bloodArteryPressureData", -120.0, -80.0)
+    cfg_mgr.save_config.assert_called_once()
+    win._emit_pressure_alarm_limits.assert_called_once_with(
+        -120.0, -80.0, -20.0, 250.0, -50.0, 300.0, 0.5, 2.5, 13.0, 15.0
+    )
+    assert min_edit.text() == "-120.0"
+    assert max_edit.text() == "-80.0"
+
+    # Al guardar desde AlarmScreenConfig, la barra ART relee el tag y mueve sus rayas
+    real_alarm_scr = AlarmScreenConfig(
+        write_setpoint_callback=win._emit_pressure_alarm_limits,
+        config_manager=cfg_mgr,
+        parent=win,
+    )
+    limits_store["bloodArteryPressureData"] = (-200.0, 100.0)
+    real_alarm_scr.inputs["bloodArteryPressureData"]["min"].setText("-200.0")
+    real_alarm_scr.inputs["bloodArteryPressureData"]["max"].setText("100.0")
+    real_alarm_scr.save_configuration()
+    assert art.limit_low == -200.0
+    assert art.limit_high == 100.0

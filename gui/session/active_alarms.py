@@ -37,6 +37,12 @@ class ActiveAlarms:
         self.window.led_bar = LedBarController()
         self.window.led_bar.start()
 
+        art_gauge = getattr(self.window, "arterial_pressure_gauge", None)
+        if art_gauge is not None and hasattr(art_gauge, "set_pressure_limits"):
+            art_min, art_max = self.window.config_manager.get_limits("bloodArteryPressureData")
+            if art_min is not None and art_max is not None:
+                art_gauge.set_pressure_limits(art_min, art_max)
+
     def handleGlobalValueChange(self, tag: str, value: float):
         self.window.current_values[tag] = value  # Actualiza el valor global
         logger.debug("[GLOBAL] Valor actualizado: %s = %s", tag, value)
