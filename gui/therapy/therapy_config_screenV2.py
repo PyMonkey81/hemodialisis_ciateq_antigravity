@@ -148,8 +148,16 @@ class TherapyConfigScreen(QWidget):
         summary_grid.setHorizontalSpacing(28)
         summary_grid.setVerticalSpacing(20)
 
+        lbl_patient_name = QLabel("Paciente:")
+        self._field_labels.append(lbl_patient_name)
+        lbl_patient_val = QLabel("—")
+        lbl_patient_val.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+        lbl_patient_val.setWordWrap(True)
+        self._summary_value_labels["patient_name"] = lbl_patient_val
+        summary_grid.addWidget(lbl_patient_name, 0, 0)
+        summary_grid.addWidget(lbl_patient_val, 0, 1, 1, 3)
+
         summary_items = [
-            ("patient_name", "Paciente:"),
             ("start_time", "Hora de inicio:"),
             ("end_time", "Hora de fin:"),
             ("uf_final", "Ultrafiltración final:"),
@@ -166,7 +174,7 @@ class TherapyConfigScreen(QWidget):
         ]
 
         for idx, (key, label_text) in enumerate(summary_items):
-            row = idx // 2
+            row = 1 + (idx // 2)
             col_offset = (idx % 2) * 2
             lbl_name = QLabel(label_text)
             self._field_labels.append(lbl_name)
