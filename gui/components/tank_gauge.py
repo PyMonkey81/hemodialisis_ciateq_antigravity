@@ -51,23 +51,56 @@ class TankGauge(QWidget):
         self.limit_high = float(high) if high is not None else None
         self.update()
 
-    def _sync_art_limits_to_system(self, win, low_val: float, high_val: float):
-        """Persiste bloodArteryPressureData, reenvía límites y actualiza la pantalla de alarmas."""
-        if not self.allow_limits_touch or win is None:
-            return
-        cfg_mgr = getattr(win, "config_manager", None)
+    def _find_config_host(self):
+        """Busca el ancestro o ventana principal que contiene config_manager."""
+        from PySide6.QtWidgets import QApplication
+
+        candidates = []
+        node = self
+        while node is not None:
+            candidates.append(node)
+            node = node.parent() if hasattr(node, "parent") else None
+        win = self.window()
+        if win is not None and win not in candidates:
+            candidates.append(win)
+        app = QApplication.instance()
+        if app is not None:
+            for w in app.topLevelWidgets():
+                if w not in candidates:
+                    candidates.append(w)
+
+        for obj in candidates:
+            if getattr(obj, "config_manager", None) is not None:
+                return obj
+        return None
+
+    def _sync_art_limits_to_system(self, low_val: float, high_val: float) -> bool:
+        """Persiste bloodArteryPressureData, actualiza casillas y reenvía límites."""
+        if not self.allow_limits_touch:
+            return False
+        host = self._find_config_host()
+        cfg_mgr = getattr(host, "config_manager", None) if host is not None else None
         if cfg_mgr is None:
-            return
+            return False
 
         cfg_mgr.set_limits("bloodArteryPressureData", low_val, high_val)
         cfg_mgr.save_config()
 
-        if hasattr(win, "_emit_pressure_alarm_limits"):
+        alarm_scr = getattr(host, "alarm_config_limits_screen", None)
+        if alarm_scr is not None and hasattr(alarm_scr, "inputs"):
+            row = alarm_scr.inputs.get("bloodArteryPressureData")
+            if isinstance(row, dict):
+                if "min" in row and row["min"] is not None:
+                    row["min"].setText(f"{low_val:.1f}")
+                if "max" in row and row["max"] is not None:
+                    row["max"].setText(f"{high_val:.1f}")
+
+        if hasattr(host, "_emit_pressure_alarm_limits"):
             ven_min, ven_max = cfg_mgr.get_limits("bloodVenousPressureData")
             ptm_min, ptm_max = cfg_mgr.get_limits("CALC_PTM")
             water_min, water_max = cfg_mgr.get_limits("dialyLineWaterPresData")
             cond_min, cond_max = cfg_mgr.get_limits("dialyConductivityAlarm")
-            win._emit_pressure_alarm_limits(
+            host._emit_pressure_alarm_limits(
                 low_val,
                 high_val,
                 ven_min,
@@ -80,14 +113,7 @@ class TankGauge(QWidget):
                 cond_max,
             )
 
-        alarm_scr = getattr(win, "alarm_config_limits_screen", None)
-        if alarm_scr is not None and hasattr(alarm_scr, "inputs"):
-            row = alarm_scr.inputs.get("bloodArteryPressureData")
-            if isinstance(row, dict):
-                if "min" in row and row["min"] is not None:
-                    row["min"].setText(f"{low_val:.1f}")
-                if "max" in row and row["max"] is not None:
-                    row["max"].setText(f"{high_val:.1f}")
+        return True
 
     def mousePressEvent(self, event):
         if self.allow_limits_touch and event.button() == Qt.LeftButton:
@@ -289,8 +315,15 @@ class TankGauge(QWidget):
                     FloatingMessage(dialog).show_warning_message(msg, 4000)
                 return
 
+            if not self._sync_art_limits_to_system(low_val, high_val):
+                msg = "No se pudieron guardar los límites de ART"
+                if win is not None and hasattr(win, "show_warning_message"):
+                    win.show_warning_message(msg, 4000)
+                else:
+                    FloatingMessage(dialog).show_warning_message(msg, 4000)
+                return
+
             self.set_pressure_limits(low_val, high_val)
-            self._sync_art_limits_to_system(win, low_val, high_val)
             dialog.accept()
 
         btn_accept.clicked.connect(_on_accept)
