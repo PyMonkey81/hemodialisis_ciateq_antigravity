@@ -1438,3 +1438,66 @@ def test_art_gauge_syncs_with_alarm_config_manager_and_screen(qapp):
     real_alarm_scr.save_configuration()
     assert art.limit_low == -200.0
     assert art.limit_high == 100.0
+
+
+def test_alarm_config_back_preserves_dialysis_origin(qapp):
+    from PySide6.QtWidgets import QStackedWidget
+    from gui.configuration.alarm_screen_config import AlarmScreenConfig
+
+    win = QWidget()
+    stack = QStackedWidget()
+    dialysis = QWidget()
+    main_scr = QWidget()
+    cleaning = QWidget()
+    alarms_scr = QWidget()
+
+    cfg_mgr = MagicMock()
+    cfg_mgr.get_limits.return_value = (-100.0, 200.0)
+    cfg_mgr.get_severity.return_value = "Critica"
+    cfg_mgr.get_parameter_name.side_effect = lambda tag: tag
+
+    win.screen_stack = stack
+    win.dialysis_screen = dialysis
+    win._main_screen = main_scr
+    win.cleaning_screen = cleaning
+    win.alarms_screen = alarms_scr
+    win.left_content = QWidget()
+    win.right_content = QWidget()
+
+    shell = MainShell(win)
+    win.show_alarms_screen = shell.show_alarms_screen
+    win.show_dialysis_screen = shell.show_dialysis_screen
+    win.return_from_alarms_screen = shell.return_from_alarms_screen
+
+    alarm_cfg = AlarmScreenConfig(
+        write_setpoint_callback=MagicMock(),
+        config_manager=cfg_mgr,
+        parent=win,
+    )
+    win.alarm_config_limits_screen = alarm_cfg
+
+    stack.addWidget(dialysis)
+    stack.addWidget(alarms_scr)
+    stack.addWidget(alarm_cfg)
+    stack.setCurrentWidget(dialysis)
+
+    # Diálisis -> Registro de alarmas -> Configuración de alarmas
+    shell.show_alarms_screen()
+    assert stack.currentWidget() is alarms_scr
+    assert shell._alarms_origin_screen is dialysis
+
+    shell.show_alarm_config_limits_screen()
+    assert stack.currentWidget() is alarm_cfg
+
+    # Regresar desde Configuración de alarmas vuelve al registro sin guardar
+    assert alarm_cfg.btn_back.text() == "Regresar"
+    assert alarm_cfg.btn_back.width() == 220
+    assert alarm_cfg.btn_back.height() == 60
+    alarm_cfg.btn_back.click()
+    cfg_mgr.save_config.assert_not_called()
+    assert stack.currentWidget() is alarms_scr
+    assert shell._alarms_origin_screen is dialysis
+
+    # Regresar del registro vuelve a diálisis
+    shell.return_from_alarms_screen()
+    assert stack.currentWidget() is dialysis

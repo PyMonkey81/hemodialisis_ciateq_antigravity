@@ -33,6 +33,7 @@ class AlarmScreenConfig(QWidget):
 
     def __init__(self, config_manager: AlarmConfigManager, parent=None, write_setpoint_callback=None):
         super().__init__(parent)
+        self.parent_window = parent
         self.config_manager = config_manager
         self.write_setpoint_callback = write_setpoint_callback
         self.inputs: Dict[str, dict] = {}   # tag -> {'min': widget, 'max': widget, 'level': widget, 'type': str}
@@ -47,6 +48,7 @@ class AlarmScreenConfig(QWidget):
         self.panel: QWidget | None = None
         self.btn_restore: QPushButton | None = None
         self.btn_save: QPushButton | None = None
+        self.btn_back: QPushButton | None = None
 
         self.setObjectName("AlarmScreenConfig")
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
@@ -167,6 +169,22 @@ class AlarmScreenConfig(QWidget):
         """
 
         btn_layout = QHBoxLayout()
+        self.btn_back = QPushButton("Regresar")
+        self.btn_back.setFixedSize(220, 60)
+        self.btn_back.setStyleSheet("""
+            QPushButton {
+                background: #64748B;
+                color: #ffffff;
+                font-size: 22px;
+                font-weight: bold;
+                border-radius: 8px;
+            }
+            QPushButton:hover { background: #475569; }
+            QPushButton:pressed { background: #334155; }
+        """)
+        if self.parent_window and hasattr(self.parent_window, "show_alarms_screen"):
+            self.btn_back.clicked.connect(self.parent_window.show_alarms_screen)
+
         self.btn_restore = QPushButton("Restaurar Todo")
         self.btn_restore.setFixedSize(180, 55)
         self.btn_restore.setStyleSheet(btn_style)
@@ -177,6 +195,7 @@ class AlarmScreenConfig(QWidget):
         self.btn_save.setStyleSheet(btn_style)
         self.btn_save.clicked.connect(self.save_configuration)
 
+        btn_layout.addWidget(self.btn_back)
         btn_layout.addStretch()
         btn_layout.addWidget(self.btn_restore)
         btn_layout.addWidget(self.btn_save)

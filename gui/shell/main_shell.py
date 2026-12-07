@@ -966,7 +966,11 @@ class MainShell:
 
     def show_alarms_screen(self):
         current = self.window.screen_stack.currentWidget()
-        if current is not None and current is not self.window.alarms_screen:
+        if (
+            current is not None
+            and current is not self.window.alarms_screen
+            and current is not self.window.alarm_config_limits_screen
+        ):
             self._alarms_origin_screen = current
         elif not hasattr(self, "_alarms_origin_screen"):
             self._alarms_origin_screen = None
