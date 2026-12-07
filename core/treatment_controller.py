@@ -215,7 +215,14 @@ class TreatmentController:
                 else:
                     logger.debug("NibpPressureHistory sin método de guardado, se queda en memoria")
 
-            # 7. TreatmentPhase NO cambia - hardware sigue en PAUSED
+            # 7. Congelar y abrir Resumen de la terapia al concluir por tiempo
+            summary_scr = getattr(self.main, "therapy_config_screen", None)
+            if summary_scr is not None and hasattr(summary_scr, "freeze_summary"):
+                summary_scr.freeze_summary(elapsed_seconds=elapsed_seconds)
+            if hasattr(self.main, "show_therapy_config_screen"):
+                self.main.show_therapy_config_screen()
+
+            # 8. TreatmentPhase NO cambia - hardware sigue en PAUSED
             logger.info("Registros de terapia cerrados - Hardware permanece en PAUSED")
 
         except Exception as e:

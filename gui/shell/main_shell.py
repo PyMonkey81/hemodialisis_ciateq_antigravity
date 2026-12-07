@@ -458,11 +458,29 @@ class MainShell:
             return
 
         logger.info("Usuario confirmó fin de terapia (ambos diálogos)")
-        success = self.window.treatment_controller.end_therapy()
+        ctrl = self.window.treatment_controller
+        elapsed_before_end = ctrl.get_elapsed_seconds() if hasattr(ctrl, "get_elapsed_seconds") else 0
+        success = ctrl.end_therapy()
         if success:
+            tracker = getattr(self.window, "session_tracker", None)
+            if tracker is not None and getattr(tracker, "active", False):
+                uf_rem_l = (
+                    self.window.dialysis_screen._uf_removed_liters()
+                    if hasattr(self.window, "dialysis_screen")
+                    else 0.0
+                )
+                tracker.finish_session(
+                    self.window.current_values,
+                    elapsed_s=float(elapsed_before_end),
+                    uf_removed_liters=uf_rem_l,
+                )
+            summary_scr = getattr(self.window, "therapy_config_screen", None)
+            if summary_scr is not None and hasattr(summary_scr, "freeze_summary"):
+                summary_scr.freeze_summary(elapsed_seconds=elapsed_before_end)
             self.window._update_therapy_time_displays()
             self.window._update_treatment_mode_label_state()
             self.window._reset_filter_fill_flags()
+            self.show_therapy_config_screen()
 
     def update_date_time(self):
         if hasattr(self.window, "footer_datetime_label") and self.window.footer_datetime_label is not None:

@@ -438,8 +438,11 @@ class SessionRecorder:
             uf_prof_name = f"Perfil {self.window.uf_profile.profile_type.value}"
 
         na_prof_name = "Constante (Sin perfil)"
+        na_prof_range = None
         if hasattr(self.window, "is_conductivity_profile_active") and self.window.is_conductivity_profile_active():
-            na_prof_name = f"Perfil {self.window.conductivity_profile.profile_type.value}"
+            prof = self.window.conductivity_profile
+            na_prof_name = f"Perfil {prof.profile_type.value}"
+            na_prof_range = f"{prof.start_conductivity:.2f}–{prof.end_conductivity:.2f} mS/cm"
 
         return TherapyReportGenerator.build_session_report(
             current_values=self.window.current_values,
@@ -450,6 +453,7 @@ class SessionRecorder:
             uf_removed_liters=uf_rem_l,
             uf_profile_name=uf_prof_name,
             na_profile_name=na_prof_name,
+            na_profile_range=na_prof_range,
             completion_status=completion_status,
             start_time_str=start_time_str,
             end_time_str=end_time_str,

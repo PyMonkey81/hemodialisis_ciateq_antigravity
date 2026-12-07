@@ -1,6 +1,7 @@
 # gui/therapy/therapy_config_screenV2.py
 # Pantalla de configuración de parámetros de terapia (sin selección de modo)
 
+from datetime import datetime
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
     QGridLayout, QFrame, QSizePolicy
@@ -62,7 +63,8 @@ class TherapyConfigScreen(QWidget):
         self.toggle_hold_off = {}
         self.status_code = 0.0
         self._field_labels = []
-        
+        self._frozen_summary = None
+
         self.setup_ui()
         try:
             ThemeManager.instance().theme_changed.connect(self._on_theme_changed)
@@ -147,6 +149,9 @@ class TherapyConfigScreen(QWidget):
         summary_grid.setVerticalSpacing(20)
 
         summary_items = [
+            ("patient_name", "Paciente:"),
+            ("start_time", "Hora de inicio:"),
+            ("end_time", "Hora de fin:"),
             ("uf_final", "Ultrafiltración final:"),
             ("effective_time", "Tiempo efectivo:"),
             ("programmed_time", "Tiempo programado:"),
@@ -177,8 +182,20 @@ class TherapyConfigScreen(QWidget):
         summary_grid.setColumnStretch(3, 1)
         summary_layout.addLayout(summary_grid, 1)
 
+        self.lbl_manual_return_note = QLabel("El retorno de la sangre sigue siendo manual.")
+        self.lbl_manual_return_note.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        self.lbl_manual_return_note.setVisible(False)
+        summary_layout.addWidget(self.lbl_manual_return_note)
+
         nav_row = QHBoxLayout()
         nav_row.setSpacing(15)
+        self.btn_start_disinfection = QPushButton("Iniciar desinfección")
+        self.btn_start_disinfection.setFixedSize(260, 84)
+        self.btn_start_disinfection.setVisible(False)
+        if self.parent_window and hasattr(self.parent_window, "show_cleanning_config_screen"):
+            self.btn_start_disinfection.clicked.connect(self.parent_window.show_cleanning_config_screen)
+        nav_row.addWidget(self.btn_start_disinfection)
+
         nav_row.addStretch(1)
         self.btn_history = QPushButton("HISTORIAL DE\nTERAPIAS")
         self.btn_history.setFixedSize(260, 84)
@@ -229,6 +246,10 @@ class TherapyConfigScreen(QWidget):
             self.lbl_completed_banner.setStyleSheet(
                 "background-color: #16a34a; color: #ffffff; font-size: 20px; font-weight: bold; "
                 "border-radius: 10px; padding: 10px 16px;"
+            )
+        if hasattr(self, "lbl_manual_return_note"):
+            self.lbl_manual_return_note.setStyleSheet(
+                f"font-family: 'Segoe UI', Arial, sans-serif; font-size: 20px; color: {text_secondary}; font-style: italic;"
             )
 
         input_style = f"""
@@ -317,6 +338,8 @@ class TherapyConfigScreen(QWidget):
             self.btn_history.setStyleSheet(self.profile_btn_style)
         if hasattr(self, "btn_close"):
             self.btn_close.setStyleSheet(self.profile_btn_style)
+        if hasattr(self, "btn_start_disinfection"):
+            self.btn_start_disinfection.setStyleSheet(self.profile_btn_style)
 
         self.setStyleSheet(f"""
             QWidget {{ background-color: transparent; }}
@@ -434,21 +457,173 @@ class TherapyConfigScreen(QWidget):
             widget.setText(f"{hours:02d}:{minutes:02d}")
 
     def update_values(self, new_values: dict):
-        """Actualiza los valores del resumen y estado de la pantalla."""
+        """Actualiza los valores del resumen si no está congelado."""
+        if self._frozen_summary is not None:
+            return
         self.current_values = new_values
         self.refresh_summary()
 
         if hasattr(self, 'parent_window') and hasattr(self.parent_window, 'state'):
             self.update_state(self.parent_window.state.current_phase)
 
-    def refresh_summary(self):
-        """Actualiza los campos del Resumen de la terapia desde current_values y reloj."""
+    def freeze_summary(self, elapsed_seconds: int | None = None, end_time_str: str | None = None):
+        """Congela los 14 datos del resumen al concluir la terapia."""
+        if self._frozen_summary is not None:
+            return
+        snapshot = self._compute_summary_values(
+            elapsed_seconds_override=elapsed_seconds,
+            end_time_override=end_time_str,
+            is_finished=True,
+        )
+        self._frozen_summary = snapshot
+        self._apply_summary_snapshot(snapshot, is_finished=True)
+
+    def unfreeze_summary(self):
+        """Libera el resumen congelado al iniciar una nueva sesión."""
+        self._frozen_summary = None
+        if hasattr(self, "lbl_completed_banner"):
+            self.lbl_completed_banner.setVisible(False)
+        if hasattr(self, "btn_start_disinfection"):
+            self.btn_start_disinfection.setVisible(False)
+        if hasattr(self, "lbl_manual_return_note"):
+            self.lbl_manual_return_note.setVisible(False)
+        self.refresh_summary()
+
+    def _compute_summary_values(
+        self,
+        elapsed_seconds_override: int | None = None,
+        end_time_override: str | None = None,
+        is_finished: bool = False,
+    ) -> dict[str, str]:
         values = self.current_values or {}
+        ctrl = getattr(self.parent_window, "treatment_controller", None)
+        tracker = getattr(self.parent_window, "session_tracker", None)
+
+        patient_name = str(values.get("patient_name") or "").strip() or "—"
+
+        start_dt = getattr(tracker, "start_dt", None) if tracker is not None else None
+        start_time = start_dt.strftime("%H:%M:%S") if start_dt is not None else "—"
+
+        end_dt = getattr(tracker, "end_dt", None) if tracker is not None else None
+        if end_time_override:
+            end_time = end_time_override
+        elif is_finished and end_dt is not None:
+            end_time = end_dt.strftime("%H:%M:%S")
+        elif is_finished:
+            end_time = datetime.now().strftime("%H:%M:%S")
+        else:
+            end_time = "—"
+
+        if "ultraFilterCycleCount" in values and values.get("ultraFilterCycleCount") is not None:
+            pulses = safe_int(values.get("ultraFilterCycleCount"), 0)
+            uf_ml = litros_removidos(pulses) * 1000.0
+            uf_final_txt = f"{uf_ml:.0f} mL"
+        else:
+            uf_final_txt = "—"
+
+        elapsed_sec = None
+        if elapsed_seconds_override is not None and elapsed_seconds_override > 0:
+            elapsed_sec = int(elapsed_seconds_override)
+        elif ctrl is not None and hasattr(ctrl, "get_elapsed_seconds"):
+            sec = ctrl.get_elapsed_seconds()
+            if sec is not None and sec > 0:
+                elapsed_sec = int(sec)
+        if elapsed_sec is not None:
+            effective_time_txt = (
+                f"{elapsed_sec // 3600:02d}:{(elapsed_sec % 3600) // 60:02d}:{elapsed_sec % 60:02d}"
+            )
+        else:
+            effective_time_txt = "—"
+
+        if "heparineTherapyHours" in values or "heparineTherapyMinutes" in values:
+            prog_h = safe_int(values.get("heparineTherapyHours", 0), 0)
+            prog_m = safe_int(values.get("heparineTherapyMinutes", 0), 0)
+            programmed_time_txt = f"{prog_h:02d}:{prog_m:02d}:00" if (prog_h > 0 or prog_m > 0) else "—"
+        else:
+            programmed_time_txt = "—"
+
+        raw_qb = values.get("bloodFlowVariableData")
+        if raw_qb is None:
+            raw_qb = values.get("bloodFlowControlSetPoint")
+        qb_val = safe_float(raw_qb, 0.0) if raw_qb is not None else None
+        qb_txt = f"{qb_val:.0f} mL/min" if qb_val is not None else "—"
+
+        if qb_val is not None and qb_val > 0 and elapsed_sec is not None and elapsed_sec > 0:
+            blood_liters = (qb_val * (elapsed_sec / 60.0)) / 1000.0
+            blood_treated_txt = f"{blood_liters:.2f} L"
+        else:
+            blood_treated_txt = "—"
+
+        raw_qd = values.get("balanceChamberSetTiming")
+        if raw_qd is not None:
+            qd_num = safe_float(raw_qd, 0.0)
+            qd_flow = convertir_ciclos_a_flujo(qd_num) if 0.0 < qd_num < 50.0 else qd_num
+            qd_txt = f"{qd_flow:.0f} mL/min"
+        else:
+            qd_txt = "—"
+
+        raw_na = values.get("dialySodiumSetPoint") or values.get("sodium") or values.get("na")
+        cond_prof = getattr(self.parent_window, "conductivity_profile", None)
+        if raw_na is not None:
+            sodium_txt = f"{safe_float(raw_na, 0.0):.1f} mEq/L"
+        elif cond_prof is not None and getattr(cond_prof, "enabled", False):
+            sodium_txt = (
+                f"{getattr(cond_prof, 'start_conductivity', 0.0):.2f}–"
+                f"{getattr(cond_prof, 'end_conductivity', 0.0):.2f} mS/cm"
+            )
+        else:
+            sodium_txt = "—"
+
+        raw_temp = values.get("dialyTempIFProcessData")
+        temp_txt = f"{safe_float(raw_temp, 0.0):.1f} °C" if raw_temp is not None else "—"
+
+        raw_cond = values.get("dialyCondVariableData")
+        cond_txt = f"{safe_float(raw_cond, 0.0):.2f} mS/cm" if raw_cond is not None else "—"
+
+        raw_ktv = values.get("ktv_acumulado")
+        ktv_txt = f"{safe_float(raw_ktv, 0.0):.2f}" if raw_ktv is not None else "—"
+
+        raw_hep = values.get("heparineTherapyDosage")
+        hep_txt = f"{safe_float(raw_hep, 0.0):.2f} mL" if raw_hep is not None else "—"
+
+        return {
+            "patient_name": patient_name,
+            "start_time": start_time,
+            "end_time": end_time,
+            "uf_final": uf_final_txt,
+            "effective_time": effective_time_txt,
+            "programmed_time": programmed_time_txt,
+            "blood_treated": blood_treated_txt,
+            "qb": qb_txt,
+            "qd": qd_txt,
+            "sodium": sodium_txt,
+            "temperature": temp_txt,
+            "conductivity": cond_txt,
+            "ktv": ktv_txt,
+            "heparin_total": hep_txt,
+        }
+
+    def _apply_summary_snapshot(self, snapshot: dict[str, str], is_finished: bool):
+        labels = getattr(self, "_summary_value_labels", {})
+        for key, lbl in labels.items():
+            lbl.setText(snapshot.get(key, "—"))
+        if hasattr(self, "lbl_completed_banner"):
+            self.lbl_completed_banner.setVisible(is_finished)
+        if hasattr(self, "btn_start_disinfection"):
+            self.btn_start_disinfection.setVisible(is_finished)
+        if hasattr(self, "lbl_manual_return_note"):
+            self.lbl_manual_return_note.setVisible(is_finished)
+
+    def refresh_summary(self):
+        """Actualiza los campos del Resumen de la terapia (respeta el snapshot congelado)."""
         labels = getattr(self, "_summary_value_labels", {})
         if not labels:
             return
 
-        # 1. Banner de terapia concluida correctamente
+        if self._frozen_summary is not None:
+            self._apply_summary_snapshot(self._frozen_summary, is_finished=True)
+            return
+
         ctrl = getattr(self.parent_window, "treatment_controller", None)
         gemma_state = getattr(getattr(self.parent_window, "state", None), "current_gemma_state", None)
         gemma_code = getattr(gemma_state, "code", None)
@@ -457,104 +632,8 @@ class TherapyConfigScreen(QWidget):
             or getattr(ctrl, "therapy_records_closed", False)
             or gemma_code in ("A2", "A4")
         )
-        if hasattr(self, "lbl_completed_banner"):
-            self.lbl_completed_banner.setVisible(is_finished)
-
-        # 2. Ultrafiltración final (mL) desde UF removida
-        if "ultraFilterCycleCount" in values and values.get("ultraFilterCycleCount") is not None:
-            pulses = safe_int(values.get("ultraFilterCycleCount"), 0)
-            uf_ml = litros_removidos(pulses) * 1000.0
-            labels["uf_final"].setText(f"{uf_ml:.0f} mL")
-        else:
-            labels["uf_final"].setText("—")
-
-        # 3. Tiempo efectivo y programado
-        elapsed_sec = None
-        if ctrl is not None and hasattr(ctrl, "get_elapsed_seconds"):
-            sec = ctrl.get_elapsed_seconds()
-            if sec is not None and sec > 0:
-                elapsed_sec = int(sec)
-        if elapsed_sec is not None:
-            labels["effective_time"].setText(
-                f"{elapsed_sec // 3600:02d}:{(elapsed_sec % 3600) // 60:02d}:{elapsed_sec % 60:02d}"
-            )
-        else:
-            labels["effective_time"].setText("—")
-
-        if "heparineTherapyHours" in values or "heparineTherapyMinutes" in values:
-            prog_h = safe_int(values.get("heparineTherapyHours", 0), 0)
-            prog_m = safe_int(values.get("heparineTherapyMinutes", 0), 0)
-            if prog_h > 0 or prog_m > 0:
-                labels["programmed_time"].setText(f"{prog_h:02d}:{prog_m:02d}:00")
-            else:
-                labels["programmed_time"].setText("—")
-        else:
-            labels["programmed_time"].setText("—")
-
-        # 4. Flujo de sangre (Qb) y sangre tratada (L)
-        raw_qb = values.get("bloodFlowVariableData")
-        if raw_qb is None:
-            raw_qb = values.get("bloodFlowControlSetPoint")
-        qb_val = safe_float(raw_qb, 0.0) if raw_qb is not None else None
-        if qb_val is not None:
-            labels["qb"].setText(f"{qb_val:.0f} mL/min")
-        else:
-            labels["qb"].setText("—")
-
-        if qb_val is not None and qb_val > 0 and elapsed_sec is not None and elapsed_sec > 0:
-            blood_liters = (qb_val * (elapsed_sec / 60.0)) / 1000.0
-            labels["blood_treated"].setText(f"{blood_liters:.2f} L")
-        else:
-            labels["blood_treated"].setText("—")
-
-        # 5. Flujo de diálisis (Qd)
-        raw_qd = values.get("balanceChamberSetTiming")
-        if raw_qd is not None:
-            qd_num = safe_float(raw_qd, 0.0)
-            qd_flow = convertir_ciclos_a_flujo(qd_num) if 0.0 < qd_num < 50.0 else qd_num
-            labels["qd"].setText(f"{qd_flow:.0f} mL/min")
-        else:
-            labels["qd"].setText("—")
-
-        # 6. Sodio (solo si ya existe un valor de sodio o de perfil)
-        raw_na = values.get("dialySodiumSetPoint") or values.get("sodium") or values.get("na")
-        cond_prof = getattr(self.parent_window, "conductivity_profile", None)
-        if raw_na is not None:
-            labels["sodium"].setText(f"{safe_float(raw_na, 0.0):.1f} mEq/L")
-        elif cond_prof is not None and getattr(cond_prof, "enabled", False):
-            labels["sodium"].setText(
-                f"{getattr(cond_prof, 'start_conductivity', 0.0):.2f}–{getattr(cond_prof, 'end_conductivity', 0.0):.2f} mS/cm"
-            )
-        else:
-            labels["sodium"].setText("—")
-
-        # 7. Temperatura del dializador
-        raw_temp = values.get("dialyTempIFProcessData")
-        if raw_temp is not None:
-            labels["temperature"].setText(f"{safe_float(raw_temp, 0.0):.1f} °C")
-        else:
-            labels["temperature"].setText("—")
-
-        # 8. Conductividad
-        raw_cond = values.get("dialyCondVariableData")
-        if raw_cond is not None:
-            labels["conductivity"].setText(f"{safe_float(raw_cond, 0.0):.2f} mS/cm")
-        else:
-            labels["conductivity"].setText("—")
-
-        # 9. Kt/V alcanzado (acumulado, no proyectado)
-        raw_ktv = values.get("ktv_acumulado")
-        if raw_ktv is not None:
-            labels["ktv"].setText(f"{safe_float(raw_ktv, 0.0):.2f}")
-        else:
-            labels["ktv"].setText("—")
-
-        # 10. Total de heparina (dosis calculada)
-        raw_hep = values.get("heparineTherapyDosage")
-        if raw_hep is not None:
-            labels["heparin_total"].setText(f"{safe_float(raw_hep, 0.0):.2f} mL")
-        else:
-            labels["heparin_total"].setText("—")
+        snapshot = self._compute_summary_values(is_finished=is_finished)
+        self._apply_summary_snapshot(snapshot, is_finished=is_finished)
         
 
 

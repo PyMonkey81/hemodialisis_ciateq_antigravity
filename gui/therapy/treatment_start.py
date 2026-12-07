@@ -362,6 +362,9 @@ class TreatmentStart:
         self.window.is_treatment_running = True
         self.window.therapy_start_time = start_time
         self.window._heparin_auto_stop_latched = False
+        summary_scr = getattr(self.window, "therapy_config_screen", None)
+        if summary_scr is not None and hasattr(summary_scr, "unfreeze_summary"):
+            summary_scr.unfreeze_summary()
         if hasattr(self.window, "session_tracker"):
             self.window.session_tracker.start_session(self.window.current_values)
         # Iniciar logger, bioz, etc. (ya lo tenés en start_treatment)
@@ -417,6 +420,11 @@ class TreatmentStart:
         self.window.ktv_controller.abort("Tratamiento finalizado")
         # 3. Limpiar pantalla KTV para próxima sesión conservando frecuencia configurada
         self.window.KTVScreen.reset_screen_data(preserve_frequency=True)
+        summary_scr = getattr(self.window, "therapy_config_screen", None)
+        if summary_scr is not None and hasattr(summary_scr, "freeze_summary"):
+            summary_scr.freeze_summary()
+        if hasattr(self.window, "show_therapy_config_screen"):
+            self.window.show_therapy_config_screen()
 
     def _on_state_error(self, message: str):
         logger.error(f"Error de estado: {message}")

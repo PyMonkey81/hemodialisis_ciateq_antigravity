@@ -77,6 +77,7 @@ class TherapyReportGenerator:
         uf_removed_liters: float = 0.0,
         uf_profile_name: str = "Lineal (Sin perfil)",
         na_profile_name: str = "Constante (Sin perfil)",
+        na_profile_range: Optional[str] = None,
         completion_status: str = "Completada",
         start_time_str: Optional[str] = None,
         end_time_str: Optional[str] = None,
@@ -146,19 +147,64 @@ class TherapyReportGenerator:
         if not end_time_str:
             end_time_str = now.strftime("%H:%M:%S")
 
-        # 3. Prescripción y Heparina
-        qb_set = float(current_values.get("bloodFlowControlSetPoint", 300.0) or 300.0)
-        cycles = float(current_values.get("balanceChamberSetTiming", 0.0) or 0.0)
-        try:
-            qd_set = float(convertir_ciclos_a_flujo(cycles)) if cycles > 0 else 500.0
-        except Exception:
-            qd_set = 500.0
-        temp_set = float(current_values.get("dialyTempControlSetPoint", 36.5) or 36.5)
-        cond_set = float(current_values.get("dialyCondControlSetPoint", 13.8) or 13.8)
+        # 3. Prescripción, mediciones al cierre y Heparina (sin inventar valores por defecto)
+        raw_qb_set = current_values.get("bloodFlowControlSetPoint")
+        qb_set = float(raw_qb_set) if raw_qb_set is not None else 0.0
+        raw_cycles = current_values.get("balanceChamberSetTiming")
+        if raw_cycles is not None:
+            cycles_val = float(raw_cycles)
+            try:
+                qd_set = float(convertir_ciclos_a_flujo(cycles_val)) if 0.0 < cycles_val < 50.0 else cycles_val
+            except Exception:
+                qd_set = 0.0
+        else:
+            qd_set = 0.0
+        raw_temp_set = current_values.get("dialyTempControlSetPoint")
+        temp_set = float(raw_temp_set) if raw_temp_set is not None else 0.0
+        raw_cond_set = current_values.get("dialyCondControlSetPoint")
+        cond_set = float(raw_cond_set) if raw_cond_set is not None else 0.0
+
+        raw_qb_meas = (
+            current_values.get("bloodFlowVariableData")
+            if current_values.get("bloodFlowVariableData") is not None
+            else current_values.get("bloodFlowSensor")
+        )
+        qb_measured = round(float(raw_qb_meas), 1) if raw_qb_meas is not None else "—"
+
+        raw_qd_meas = (
+            current_values.get("balanceChamberSetTiming")
+            if current_values.get("balanceChamberSetTiming") is not None
+            else current_values.get("dialysateFlowSensor")
+        )
+        if raw_qd_meas is not None:
+            qd_meas_num = float(raw_qd_meas)
+            try:
+                qd_measured = round(
+                    float(convertir_ciclos_a_flujo(qd_meas_num)) if 0.0 < qd_meas_num < 50.0 else qd_meas_num,
+                    1,
+                )
+            except Exception:
+                qd_measured = "—"
+        else:
+            qd_measured = "—"
+
+        raw_temp_meas = current_values.get("dialyTempIFProcessData")
+        temp_measured = round(float(raw_temp_meas), 1) if raw_temp_meas is not None else "—"
+
+        raw_cond_meas = current_values.get("dialyCondVariableData")
+        conductivity_measured = round(float(raw_cond_meas), 2) if raw_cond_meas is not None else "—"
+
+        raw_sodium = current_values.get("dialySodiumSetPoint")
+        if raw_sodium is not None:
+            sodium_value: Any = round(float(raw_sodium), 1)
+        elif na_profile_range:
+            sodium_value = na_profile_range
+        else:
+            sodium_value = "—"
 
         hep_enabled = bool(current_values.get("heparineInfusionEnabled", 1.0))
         hep_bolus_ml = float(current_values.get("heparineBolusQuantity", 0.0) or 0.0)
-        hep_flow_ml_h = float(current_values.get("heparineTherapyFlow", 1.0) or 1.0)
+        hep_flow_ml_h = float(current_values.get("heparineTherapyFlow", 0.0) or 0.0)
         hep_dosage_ml = float(
             current_values.get("heparineCurrentDosage")
             or current_values.get("heparineTherapyDosage")
@@ -168,13 +214,21 @@ class TherapyReportGenerator:
 
         uf_pct = round((uf_achieved_l / uf_goal_l) * 100.0, 1) if uf_goal_l > 0 else 100.0
 
-        # 4. Adecuación Dialítica (Kt/V y Sangre Procesada)
+        # 4. Adecuación Dialítica (Kt/V acumulado y Sangre Procesada)
         ktv_list = list(ktv_history or [])
         ktv_initial = 0.0
-        ktv_final = float(current_values.get("ktv_current", 0.0) or 0.0)
         if ktv_list:
             ktv_initial = float(ktv_list[0].get("ktv", 0.0) or 0.0)
-            ktv_final = float(ktv_list[-1].get("ktv", ktv_final) or ktv_final)
+
+        raw_ktv_acc = current_values.get("ktv_acumulado")
+        if raw_ktv_acc is not None:
+            ktv_accumulated = float(raw_ktv_acc)
+            ktv_final = ktv_accumulated
+        else:
+            ktv_final = float(current_values.get("ktv_current", 0.0) or 0.0)
+            if ktv_list:
+                ktv_final = float(ktv_list[-1].get("ktv", ktv_final) or ktv_final)
+            ktv_accumulated = ktv_final
         urr_pct = _estimate_urr_from_ktv(ktv_final)
 
         blood_processed_l = (
@@ -326,9 +380,14 @@ class TherapyReportGenerator:
                 "uf_profile_name": uf_profile_name,
                 "na_profile_name": na_profile_name,
                 "conductivity_setpoint": round(cond_set, 2),
+                "conductivity_measured": conductivity_measured,
                 "temp_setpoint": round(temp_set, 1),
+                "temp_measured": temp_measured,
                 "qb_setpoint": round(qb_set, 1),
+                "qb_measured": qb_measured,
                 "qd_setpoint": round(qd_set, 1),
+                "qd_measured": qd_measured,
+                "sodium": sodium_value,
                 "heparin_enabled": hep_enabled,
                 "heparin_bolus_ml": round(hep_bolus_ml, 2),
                 "heparin_rate_ml_h": round(hep_flow_ml_h, 2),
@@ -336,6 +395,7 @@ class TherapyReportGenerator:
             },
             "adequacy": {
                 "ktv_initial": round(ktv_initial, 2),
+                "ktv_accumulated": round(ktv_accumulated, 2),
                 "ktv_final": round(ktv_final, 2),
                 "ktv_target_met": bool(ktv_final >= 1.2),
                 "urr_estimated_pct": urr_pct,
@@ -659,7 +719,13 @@ class TherapyReportGenerator:
                     <td class="lbl">UF Meta / UF Lograda:</td>
                     <td class="val">Meta: {rx.get('uf_goal_liters'):.2f} L | Lograda: <b>{rx.get('uf_achieved_liters'):.3f} L</b> ({rx.get('uf_achievement_pct'):.1f}%)</td>
                     <td class="lbl">Perfiles UF / Sodio:</td>
-                    <td class="val">UF: {rx.get('uf_profile_name')} | Na+: {rx.get('na_profile_name')} ({rx.get('conductivity_setpoint')} mS/cm)</td>
+                    <td class="val">UF: {rx.get('uf_profile_name')} | Na+: {rx.get('na_profile_name')} | Sodio: {rx.get('sodium')} | Cond. medida: {rx.get('conductivity_measured')} mS/cm</td>
+                </tr>
+                <tr>
+                    <td class="lbl">Flujos / Temp. al cierre:</td>
+                    <td class="val">Qb prog/med: {rx.get('qb_setpoint')} / {rx.get('qb_measured')} mL/min | Qd prog/med: {rx.get('qd_setpoint')} / {rx.get('qd_measured')} mL/min | Temp. med: {rx.get('temp_measured')} °C</td>
+                    <td class="lbl"></td>
+                    <td class="val"></td>
                 </tr>
                 <tr>
                     <td class="lbl">Anticoagulación (Heparina):</td>
@@ -835,6 +901,11 @@ class TherapyReportGenerator:
                 "UF Meta (L)", rx.get("uf_goal_liters"),
                 "UF Lograda (L)", rx.get("uf_achieved_liters"),
                 "Kt/V Final", ad.get("ktv_final"),
+                "Sodio", rx.get("sodium"),
+                "Temp. Medida (°C)", rx.get("temp_measured"),
+                "Cond. Medida (mS/cm)", rx.get("conductivity_measured"),
+                "Qb Medido (mL/min)", rx.get("qb_measured"),
+                "Qd Medido (mL/min)", rx.get("qd_measured"),
                 "Sangre Procesada (L)", ad.get("blood_processed_liters"),
             ])
             w.writerow([])

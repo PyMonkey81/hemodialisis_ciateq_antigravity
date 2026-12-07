@@ -1134,3 +1134,100 @@ def test_treatment_mode_dialog_hides_hdf_and_preserves_codes(qapp):
     shell = MainShell(win)
     shell.refresh_treatment_selected()
     assert win.treatment_mode_selected.text() == "HDF"
+
+
+def test_summary_freeze_disinfection_and_report_fields(qapp):
+    from datetime import datetime
+    from gui.therapy.therapy_config_screenV2 import TherapyConfigScreen
+    from utilities.therapy_report_generator import TherapyReportGenerator
+
+    class DummyParent(QWidget):
+        def __init__(self):
+            super().__init__()
+            self.current_values = {
+                "patient_name": "María López",
+                "ultraFilterCycleCount": 120,
+                "heparineTherapyHours": 3,
+                "heparineTherapyMinutes": 0,
+                "bloodFlowVariableData": 320.0,
+                "balanceChamberSetTiming": 3.55,
+                "dialyTempIFProcessData": 36.7,
+                "dialyCondVariableData": 14.15,
+                "ktv_acumulado": 1.24,
+                "ktv_projectado": 1.55,
+                "heparineTherapyDosage": 3.0,
+                "dialySodiumSetPoint": 140.0,
+            }
+            self.state = MagicMock()
+            self.state.current_phase = TreatmentPhase.RUNNING
+            self.state.current_gemma_state = GemmaState.F1
+            self.treatment_controller = MagicMock()
+            self.treatment_controller.therapy_finished_by_time = False
+            self.treatment_controller.therapy_records_closed = False
+            self.treatment_controller.get_elapsed_seconds.return_value = 3600
+            self.session_tracker = MagicMock()
+            self.session_tracker.start_dt = datetime(2026, 12, 7, 9, 0, 0)
+            self.session_tracker.end_dt = None
+            self.show_history_screen = MagicMock()
+            self.show_dialysis_screen = MagicMock()
+            self.show_cleanning_config_screen = MagicMock()
+            self._write_boolean_command = MagicMock()
+            self._write_setpoint = MagicMock()
+
+    parent = DummyParent()
+    summary = TherapyConfigScreen(parent=parent, values_dict=parent.current_values)
+    summary.update_values(parent.current_values)
+
+    # Durante terapia: se ve paciente y hora de inicio, hora de fin en "—"
+    assert summary._summary_value_labels["patient_name"].text() == "María López"
+    assert summary._summary_value_labels["start_time"].text() == "09:00:00"
+    assert summary._summary_value_labels["end_time"].text() == "—"
+    assert not summary.btn_start_disinfection.isVisible()
+
+    # Al concluir: congela los 14 valores y muestra Iniciar desinfección + aviso de retorno manual
+    parent.session_tracker.end_dt = datetime(2026, 12, 7, 12, 0, 0)
+    summary.freeze_summary(elapsed_seconds=3600)
+    assert summary._summary_value_labels["end_time"].text() == "12:00:00"
+    assert summary._summary_value_labels["ktv"].text() == "1.24"
+    assert not summary.lbl_completed_banner.isHidden()
+    assert not summary.btn_start_disinfection.isHidden()
+    assert not summary.lbl_manual_return_note.isHidden()
+    assert "manual" in summary.lbl_manual_return_note.text().lower()
+
+    # Nuevos valores en vivo NO sobrescriben el resumen congelado
+    summary.update_values({
+        "patient_name": "Otro Paciente",
+        "bloodFlowVariableData": 0.0,
+        "ktv_acumulado": 0.0,
+    })
+    assert summary._summary_value_labels["patient_name"].text() == "María López"
+    assert summary._summary_value_labels["qb"].text() == "320 mL/min"
+    assert summary._summary_value_labels["ktv"].text() == "1.24"
+
+    # Iniciar desinfección solo abre la pantalla y no manda comandos al controlador
+    summary.btn_start_disinfection.click()
+    parent.show_cleanning_config_screen.assert_called_once()
+    parent._write_boolean_command.assert_not_called()
+    parent._write_setpoint.assert_not_called()
+
+    # Reporte: guarda sodio, mediciones al cierre y ktv_acumulado (no ktv_projectado ni 300/500/36.5/13.8)
+    report = TherapyReportGenerator.build_session_report(
+        current_values=parent.current_values,
+        tracker=None,
+        elapsed_seconds=3600,
+        uf_removed_liters=1.2,
+    )
+    assert report["prescription"]["sodium"] == 140.0
+    assert report["prescription"]["temp_measured"] == 36.7
+    assert report["prescription"]["conductivity_measured"] == 14.15
+    assert report["prescription"]["qb_measured"] == 320.0
+    assert report["adequacy"]["ktv_accumulated"] == 1.24
+    assert report["adequacy"]["ktv_final"] == 1.24
+
+    # Sin datos no inventa 300, 500, 36.5 ni 13.8
+    empty_report = TherapyReportGenerator.build_session_report(current_values={})
+    assert empty_report["prescription"]["qb_setpoint"] == 0.0
+    assert empty_report["prescription"]["qd_setpoint"] == 0.0
+    assert empty_report["prescription"]["temp_setpoint"] == 0.0
+    assert empty_report["prescription"]["conductivity_setpoint"] == 0.0
+    assert empty_report["prescription"]["sodium"] == "—"
