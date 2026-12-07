@@ -38,7 +38,9 @@ class SideIndicators:
         left_inner_layout.setContentsMargins(0, 0, 0, 0)
         left_inner_layout.setSpacing(0)
 
-        self.window.arterial_pressure_gauge = TankGauge("Art", -100, 400, "mmHg", "#dc2626")
+        self.window.arterial_pressure_gauge = TankGauge(
+            "Art", -300, 400, "mmHg", "#dc2626", allow_limits_touch=True
+        )
         self.window.venous_pressure_gauge = TankGauge("Ven", -50, 400, "mmHg", "#1640f9")
         self.window.arterial_pressure_gauge.setFixedSize(180, 451)
         self.window.venous_pressure_gauge.setFixedSize(180, 452)

@@ -1231,3 +1231,79 @@ def test_summary_freeze_disinfection_and_report_fields(qapp):
     assert empty_report["prescription"]["temp_setpoint"] == 0.0
     assert empty_report["prescription"]["conductivity_setpoint"] == 0.0
     assert empty_report["prescription"]["sodium"] == "—"
+
+
+def test_art_gauge_scale_and_limits_and_waveform_legend(qapp):
+    from PySide6.QtWidgets import QDialog, QGridLayout
+    from gui.shell.side_indicators import SideIndicators
+    from gui.therapy.dialysis_screenV2 import PressureWaveformWidget
+
+    # Waveform pinta sin errores sin panel numérico derecho
+    plot = PressureWaveformWidget()
+    plot.resize(600, 300)
+    plot.add_values(-50.0, 80.0)
+    plot.add_values(-60.0, 90.0)
+    plot.repaint()
+
+    win = QWidget()
+    win.main_layout = QGridLayout(win)
+    win.show_warning_message = MagicMock()
+    side = SideIndicators(win)
+
+    art = win.arterial_pressure_gauge
+    ven = win.venous_pressure_gauge
+    assert art.min_val == -300
+    assert art.max_val == 400
+    assert art.allow_limits_touch is True
+    assert art.limit_low is None
+    assert art.limit_high is None
+    assert ven.allow_limits_touch is False
+
+    # Lectura 0 -> abre numpad directo; si superior <= inferior, avisa y no guarda
+    art.setValue(0.0)
+    with patch("gui.components.numpad_modal.NumpadDialog") as MockNumpad:
+        d1 = MagicMock()
+        d1.exec.return_value = 1
+        d1.get_value.return_value = -50
+        d2 = MagicMock()
+        d2.exec.return_value = 1
+        d2.get_value.return_value = -50
+        MockNumpad.side_effect = [d1, d2]
+        art._on_gauge_tapped()
+    win.show_warning_message.assert_called_once()
+    assert art.limit_low is None
+    assert art.limit_high is None
+
+    # Superior > inferior -> guarda en memoria de sesión (incluye negativos)
+    with patch("gui.components.numpad_modal.NumpadDialog") as MockNumpad:
+        d1 = MagicMock()
+        d1.exec.return_value = 1
+        d1.get_value.return_value = 40
+        d2 = MagicMock()
+        d2.exec.return_value = 1
+        d2.get_value.return_value = -260
+        MockNumpad.side_effect = [d1, d2]
+        art._on_gauge_tapped()
+    assert art.limit_high == 40.0
+    assert art.limit_low == -260.0
+    art.resize(180, 451)
+    art.repaint()
+
+    # Con lectura != 0, ±10% propone banda fija y NO se recalcula al cambiar la presión
+    art.setValue(-100.0)
+
+    def fake_pct_exec():
+        dlgs = [d for d in win.findChildren(QDialog) if "Límites ART" in d.windowTitle()]
+        dlg = dlgs[-1]
+        btn10 = [b for b in dlg.findChildren(QPushButton) if b.text() == "±10 %"][0]
+        btn10.click()
+        return QDialog.Accepted
+
+    with patch.object(QDialog, "exec", side_effect=fake_pct_exec):
+        art._on_gauge_tapped()
+    assert art.limit_low == -110.0
+    assert art.limit_high == -90.0
+
+    art.setValue(-200.0)
+    assert art.limit_low == -110.0
+    assert art.limit_high == -90.0

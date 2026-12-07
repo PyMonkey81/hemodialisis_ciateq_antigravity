@@ -86,8 +86,7 @@ class PressureWaveformWidget(QWidget):
 
             width = self.width()
             height = self.height()
-            right_panel_w = 155
-            graph_width = max(1, width - right_panel_w - 10)
+            graph_width = max(1, width - 8)
 
             # 1. Dibujar fondo total redondeado
             painter.setPen(Qt.NoPen)
@@ -159,32 +158,12 @@ class PressureWaveformWidget(QWidget):
             painter.setPen(QPen(self.ven_color, 2.5))
             painter.drawPath(ven_path)
 
-            # 4. Panel de leyendas derecho estilo tarjeta clínica
-            right_panel_x = width - right_panel_w
-            panel_rect = QRectF(float(right_panel_x), 6.0, float(right_panel_w - 6), float(height - 12))
-            painter.setPen(QPen(QColor(tokens["border_card"]), 1.5))
-            painter.setBrush(QColor(tokens["bg_card_alt"]))
-            painter.drawRoundedRect(panel_rect, 10.0, 10.0)
-
-            curr_art = self.arterial_history[-1]
-            painter.setFont(QFont("Segoe UI", 13, QFont.Bold))
+            # 4. Leyenda pequeña sin números en esquina superior derecha
+            painter.setFont(QFont("Segoe UI", 11, QFont.Bold))
             painter.setPen(QPen(self.art_color))
-            painter.drawText(right_panel_x + 12, 34, "● ART (mmHg)")
-            painter.setFont(QFont("Consolas", 22, QFont.Bold))
-            if curr_art is not None and isinstance(curr_art, (int, float)):
-                painter.drawText(right_panel_x + 12, 68, f"{int(curr_art):+4d}")
-            else:
-                painter.drawText(right_panel_x + 12, 68, "  --")
-
-            curr_ven = self.venous_history[-1]
-            painter.setFont(QFont("Segoe UI", 13, QFont.Bold))
+            painter.drawText(width - 170, 22, "● Arterial")
             painter.setPen(QPen(self.ven_color))
-            painter.drawText(right_panel_x + 12, height // 2 + 28, "● VEN (mmHg)")
-            painter.setFont(QFont("Consolas", 22, QFont.Bold))
-            if curr_ven is not None and isinstance(curr_ven, (int, float)):
-                painter.drawText(right_panel_x + 12, height // 2 + 62, f"{int(curr_ven):+4d}")
-            else:
-                painter.drawText(right_panel_x + 12, height // 2 + 62, "  --")
+            painter.drawText(width - 85, 22, "● Venosa")
         finally:
             painter.end()
 
