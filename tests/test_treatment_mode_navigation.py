@@ -1101,3 +1101,36 @@ def test_vitals_config_popup_and_nibp_config_without_spo2(qapp, tmp_path):
     assert len(emitted_settings) == 1
     assert emitted_settings[0]["interval_min"] == 30
     assert emitted_settings[0]["auto_during_therapy"] is True
+
+
+def test_treatment_mode_dialog_hides_hdf_and_preserves_codes(qapp):
+    from PySide6.QtWidgets import QLabel
+    from gui.components.treatment_mode_modal import TREATMENT_MODE_OPTIONS
+
+    assert TREATMENT_MODE_OPTIONS == [
+        ("Hemodiálisis (HD)", 0),
+        ("Ultrafiltración (UF)", 2),
+        ("Desinfección / Limpieza", 3),
+    ]
+
+    # Si el valor actual es 1 (HDF), marca HD solo en pantalla sin emitir nada al abrir
+    dlg = TreatmentModeDialog(current_mode=1)
+    sent = []
+    dlg.request_setpoint_change.connect(lambda tag, val: sent.append((tag, val)))
+    assert dlg.button_group.checkedId() == 0
+    assert sent == []
+    assert dlg.button_group.button(1) is None
+    assert dlg.button_group.button(2).text() == "Ultrafiltración (UF)"
+
+    # Al pulsar Aceptar con UF seleccionada emite 2.0
+    dlg.button_group.button(2).setChecked(True)
+    dlg._on_accept()
+    assert sent == [("treatmentModeSelection", 2.0)]
+
+    # MainShell.refresh_treatment_selected conserva 1 -> "HDF"
+    win = QWidget()
+    win.current_values = {"treatmentModeSelection": 1}
+    win.treatment_mode_selected = QLabel()
+    shell = MainShell(win)
+    shell.refresh_treatment_selected()
+    assert win.treatment_mode_selected.text() == "HDF"

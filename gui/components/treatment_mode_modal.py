@@ -14,8 +14,7 @@ from gui.theme_manager import ThemeManager
 
 TREATMENT_MODE_OPTIONS = [
     ("Hemodiálisis (HD)", 0),
-    ("Hemodiafiltración (HDF)", 1),
-    ("Ultrafiltración (UF Aislada)", 2),
+    ("Ultrafiltración (UF)", 2),
     ("Desinfección / Limpieza", 3),
 ]
 
@@ -101,7 +100,7 @@ class TreatmentModeDialog(QDialog):
             selected_mode = int(current_mode)
         except (TypeError, ValueError):
             selected_mode = 0
-        if selected_mode not in (0, 1, 2, 3):
+        if selected_mode not in (0, 2, 3):
             selected_mode = 0
 
         for label, mode_val in TREATMENT_MODE_OPTIONS:
@@ -151,10 +150,10 @@ class TreatmentModeDialog(QDialog):
 
     def _on_accept(self):
         selected_id = self.button_group.checkedId()
-        if selected_id not in (0, 1, 2, 3):
+        if selected_id not in (0, 2, 3):
             self.accept()
             return
-        if selected_id in (0, 1, 2) and callable(self._confirm_stop_cleaning):
+        if selected_id in (0, 2) and callable(self._confirm_stop_cleaning):
             if not self._confirm_stop_cleaning():
                 self.reject()
                 return
