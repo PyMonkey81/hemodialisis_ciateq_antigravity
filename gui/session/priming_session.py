@@ -21,7 +21,7 @@ class PrimingSession:
         """
         # 1. Verificar conexión serial
         if not self.window.serial_comm or not self.window.serial_comm.is_connected:
-            self.window.show_warning_message("No hay conexión serial.\nCebado no iniciado.", 3000)
+            self.window.show_ack_alert("No hay conexión serial.\nCebado no iniciado.")
             logger.warning("Intento de iniciar cebado sin conexión serial")
             return
 
@@ -44,8 +44,8 @@ class PrimingSession:
         except Exception as e:
             logger.error(f"Error al crear logger CSV para cebado: {e}")
 
-            self.window.show_error_message(
-                f"Error crítico:\nNo se pudo iniciar el registro de datos:\n{str(e)}", 4000
+            self.window.show_ack_alert(
+                f"Error crítico:\nNo se pudo iniciar el registro de datos:\n{str(e)}"
             )
             return
 
@@ -57,7 +57,7 @@ class PrimingSession:
             logger.info("Comandos de cebado enviados: Start=True, Stop=False")
         except Exception as e:
             logger.error(f"Error enviando comandos de cebado: {e}")
-            self.window.show_error_message(f"Error al enviar comandos de cebado:\n{str(e)}", 4000)
+            self.window.show_ack_alert(f"Error al enviar comandos de cebado:\n{str(e)}")
 
         self.window.show_success_message("Cebado iniciado", 3000)
 
@@ -72,8 +72,8 @@ class PrimingSession:
             self.window.show_info_message("Cebado detenido...", 3000)
         except Exception as e:
             logger.error(f"Error enviando comandos de cebado: {e}")
-            self.window.show_warning_message(
-                "Cebado detenido, pero hubo problema al enviar comandos al controlador.", 4000
+            self.window.show_ack_alert(
+                "Cebado detenido, pero hubo problema al enviar comandos al controlador."
             )
 
         # Cerrar logger de cebado al detener

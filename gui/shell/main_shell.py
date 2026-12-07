@@ -1019,14 +1019,14 @@ class MainShell:
     def show_conductivity_profile_screen(self):
         can_open, msg = self.window.can_configure_conductivity_profile()
         if not can_open:
-            self.window.show_warning_message(msg, 4500)
+            self.window.show_ack_alert(msg)
             return
         self._open_stack_widget_modal(self.window.conductivity_profile_screen, "Perfil Na+")
 
     def show_uf_profile_screen(self):
         can_open, msg = self.window.can_configure_uf_profile()
         if not can_open:
-            self.window.show_warning_message(msg, 4500)
+            self.window.show_ack_alert(msg)
             return
         self._open_stack_widget_modal(self.window.uf_profile_screen, "Perfil UF")
 

@@ -265,5 +265,99 @@ class TestFormacionDeTextos:
         assert "Tratamiento detenido por seguridad" in resultado["texto"]
 
 
+def test_operator_alerts_solid_yellow_priority_and_ack_dialog():
+    from unittest.mock import MagicMock, patch
+    from PySide6.QtWidgets import QApplication, QWidget
+    from gui.session.operator_alerts import OperatorAlerts
+
+    app = QApplication.instance() or QApplication([])
+
+    class DummyLedBar:
+        CMD_RED_SOLID = b"r"
+        CMD_YELLOW_SOLID = b"y"
+        CMD_YELLOW_FLASH = b"e"
+        CMD_GREEN_SOLID = b"g"
+        CMD_CYAN_SOLID = b"c"
+
+        def __init__(self):
+            self.sent = []
+
+        def send_state(self, cmd, silence_buzzer=False):
+            self.sent.append((cmd, silence_buzzer))
+
+    win = QWidget()
+    win.led_bar = DummyLedBar()
+    win.active_alarms = []
+    win.buzzer_silenced_by_user = False
+    win.serial_comm = MagicMock()
+    win.serial_comm.is_connected = True
+    win._pause_yellow_active = False
+    win._operator_alert_active = False
+    win._operator_alert_cmd = None
+    alerts = OperatorAlerts(win)
+    win.update_led_bar_state = alerts.update_led_bar_state
+
+    # 1. Alarma roja tiene prioridad sobre pausa y aviso
+    win.active_alarms = [("a1", "Crit", "rojo")]
+    win._pause_yellow_active = True
+    win._operator_alert_active = True
+    alerts.update_led_bar_state()
+    assert win.led_bar.sent[-1] == (b"r", False)
+
+    # 2. Pausa tiene prioridad sobre aviso abierto (amarillo fijo, sin parpadeo)
+    win.active_alarms = []
+    alerts.update_led_bar_state()
+    assert win.led_bar.sent[-1] == (b"y", True)
+
+    # 3. Aviso abierto sin pausa usa amarillo fijo CMD_YELLOW_SOLID
+    win._pause_yellow_active = False
+    win._operator_alert_active = False
+    win.led_bar.sent.clear()
+    with patch("gui.session.operator_alerts.QTimer.singleShot") as mock_timer, \
+         patch("gui.session.operator_alerts.FloatingConfirmDialog") as MockDlg:
+        MockDlg.return_value.show_confirm.return_value = True
+        alerts.show_ack_alert("Faltan datos")
+        # Pitido inicial con CMD_YELLOW_SOLID y silence_buzzer=False
+        assert win.led_bar.sent[0] == (b"y", False)
+        # Timer de silencio a 400 ms
+        assert mock_timer.call_args.args[0] == 400
+        # Al aceptar, regresa a verde (sin pausa ni alarmas)
+        assert win.led_bar.sent[-1] == (b"g", False)
+        assert win._operator_alert_active is False
+
+
+def test_pause_confirmation_only_in_running_and_no_heparin_duplicate_toast():
+    from unittest.mock import MagicMock, patch
+    from PySide6.QtWidgets import QApplication, QWidget
+    from gui.therapy.treatment_start import TreatmentStart
+    from gui.therapy.heparin_config_screenV2 import HeparinConfigScreen
+
+    QApplication.instance() or QApplication([])
+
+    win = MagicMock()
+    win.state.current_phase = TreatmentPhase.RUNNING
+    win.treatment_controller.pause_treatment.return_value = True
+    ts = TreatmentStart(win)
+
+    with patch("gui.therapy.treatment_start.FloatingConfirmDialog") as MockDlg:
+        MockDlg.return_value.show_confirm.return_value = False
+        ts.pause_treatment()
+        MockDlg.return_value.show_confirm.assert_called_once()
+        win.treatment_controller.pause_treatment.assert_not_called()
+
+        MockDlg.return_value.show_confirm.return_value = True
+        ts.pause_treatment()
+        win.treatment_controller.pause_treatment.assert_called_once()
+
+    # HeparinConfigScreen._coerce_heparin_auto_stop_time no emite show_warning_message duplicado
+    parent = QWidget()
+    parent.show_warning_message = MagicMock()
+    parent.current_values = {"heparineTherapyHours": 3.0, "heparineTherapyMinutes": 0.0}
+    hep = HeparinConfigScreen(parent=parent, values_dict=parent.current_values)
+    h, m = hep._coerce_heparin_auto_stop_time(3, 0)
+    assert (h, m) == (2, 30)
+    parent.show_warning_message.assert_not_called()
+
+
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])

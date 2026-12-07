@@ -223,7 +223,7 @@ class HeparinCoordinator:
                     f"Heparina recortada a {trimmed_h:02d}:{trimmed_m:02d} al iniciar terapia. "
                     "No se infunde en los últimos 30 minutos."
                 )
-                self.window.show_warning_message(msg, 5000)
+                self.window.show_ack_alert(msg)
             else:
                 logger.info(
                     f"[HEPARIN-TRIM-RUNNING] Heparina {auto_h:02d}:{auto_m:02d} ({auto_minutes} min) "
@@ -336,14 +336,14 @@ class HeparinCoordinator:
         controller = getattr(self.window, "treatment_controller", None)
         if getattr(controller, "therapy_records_closed", False):
             msg = "La terapia ya está en bypass. No se puede modificar la duración."
-            self.window.show_warning_message(msg, 4000)
+            self.window.show_ack_alert(msg)
             logger.warning("[THERAPY-TIME-CHANGE] Rechazado: therapy_records_closed activa")
             return False
 
         elapsed_sec = controller.get_elapsed_seconds() if controller else 0
         if new_total_seconds <= elapsed_sec:
             msg = "El tiempo debe ser mayor al ya transcurrido."
-            self.window.show_warning_message(msg, 4000)
+            self.window.show_ack_alert(msg)
             logger.warning(
                 f"[THERAPY-TIME-CHANGE] Rechazado: nuevo total {new_total_seconds}s <= transcurrido {elapsed_sec}s"
             )
@@ -370,7 +370,7 @@ class HeparinCoordinator:
                     f"permitido ({int(max_hep_min // 60):02d}:{int(max_hep_min % 60):02d}) "
                     "para esta duración de terapia."
                 )
-                self.window.show_warning_message(msg, 5000)
+                self.window.show_ack_alert(msg)
                 logger.warning(
                     f"[THERAPY-TIME-CHANGE] Rechazado: heparina {hep_total_min}min > máximo {max_hep_min}min"
                 )

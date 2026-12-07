@@ -959,6 +959,9 @@ class HemodialysisHMI(QMainWindow):
     def show_error_message(self, text: str, timeout_ms: int = 5000):
         return self._get_operator_alerts().show_error_message(text, timeout_ms)
     
+    def show_ack_alert(self, texto: str):
+        return self._get_operator_alerts().show_ack_alert(texto)
+
     def show_catalog_message(self, clave: str, **campos):
         return self._get_operator_alerts().show_catalog_message(clave, **campos)
 

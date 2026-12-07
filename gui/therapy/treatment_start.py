@@ -35,6 +35,9 @@ class TreatmentStart:
             if self.window.state.current_phase == TreatmentPhase.PAUSED:
                 success = self.window.treatment_controller.start_treatment()
                 if success:
+                    self.window._pause_yellow_active = False
+                    if hasattr(self.window, "update_led_bar_state"):
+                        self.window.update_led_bar_state()
                     self.window._update_therapy_time_displays()
                     self.window.screen_state_manager.update_all_screens(self.window.state.current_phase)
                 return
@@ -46,7 +49,7 @@ class TreatmentStart:
                 if missing:
                     # Mostrar faltas una por línea
                     msg = "\n".join(missing)
-                    self.window.show_warning_message(msg, 4500)
+                    self.window.show_ack_alert(msg)
                     return
                 
                 # Lista completa: mostrar diálogo de confirmación
@@ -297,7 +300,15 @@ class TreatmentStart:
             self.window.current_process_status.setText(desired_text)
 
     def pause_treatment(self):
-        """Delegado al TreatmentController"""
+        """Delegado al TreatmentController, con confirmación si está en RUNNING."""
+        if self.window.state.current_phase == TreatmentPhase.RUNNING:
+            dialog = FloatingConfirmDialog(self.window)
+            if not dialog.show_confirm(
+                "¿Confirmas pausar el tratamiento?",
+                accept_text="Aceptar",
+                cancel_text="Cancelar",
+            ):
+                return
         success = self.window.treatment_controller.pause_treatment()
         if success:
             self.window._update_therapy_time_displays()
@@ -338,6 +349,10 @@ class TreatmentStart:
             # terapia se congela en pausa, no reinicia, así que el índice tampoco debe hacerlo.
             self.window._nibp_auto_last_interval_index = -1
             self.window._heparin_running_clamped = False
+        if phase != TreatmentPhase.PAUSED and getattr(self.window, "_pause_yellow_active", False):
+            self.window._pause_yellow_active = False
+            if hasattr(self.window, "update_led_bar_state"):
+                self.window.update_led_bar_state()
 
     def _on_treatment_started(self, start_time):
         logger.info("Tratamiento INICIADO")
@@ -354,10 +369,18 @@ class TreatmentStart:
         logger.info("Tratamiento PAUSADO")
         self.window.is_treatment_running = False
         self.window.ktv_controller.pause_measurement()  # Pausar cualquier medición de Kt/V en curso
+        self.window._pause_yellow_active = True
+        if hasattr(self.window, "_get_operator_alerts"):
+            self.window._get_operator_alerts()._trigger_short_yellow_beep()
+        elif hasattr(self.window, "update_led_bar_state"):
+            self.window.update_led_bar_state()
 
     def _on_treatment_resumed(self):
         logger.info("Tratamiento REANUDADO")
         self.window.is_treatment_running = True
+        self.window._pause_yellow_active = False
+        if hasattr(self.window, "update_led_bar_state"):
+            self.window.update_led_bar_state()
         self.window.ktv_controller.resume_measurement()  # Reanudar medición de Kt/V
 
     def _on_treatment_finished(self):
@@ -394,7 +417,7 @@ class TreatmentStart:
 
     def _on_state_error(self, message: str):
         logger.error(f"Error de estado: {message}")
-        self.window.show_error_message(message, 4000)
+        self.window.show_ack_alert(message)
         self.window.ktv_controller.abort(f"Error de estado: {message}")  # Abortar Ktv por error global
 
     def get_therapy_duration_minutes(self) -> int:

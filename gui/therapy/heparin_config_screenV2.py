@@ -424,15 +424,13 @@ class HeparinConfigScreen(QWidget):
         # Ajustar al máximo permitido
         clamped_h, clamped_m = clamp_heparin_time(hours, minutes, ref_minutes)
         
-        # Mostrar aviso si fue recortado
+        # Registrar si fue recortado (el aviso con botón sale por catálogo HEP_TIEMPO_LIMITADO)
         if was_clamped(hours, minutes, ref_minutes):
             msg = (
                 f"Tiempo de heparina limitado a {clamped_h:02d}:{clamped_m:02d}. "
                 "No se infunde durante los últimos 30 minutos de la terapia."
             )
             logger.warning(msg)
-            if self.parent_window and hasattr(self.parent_window, "show_warning_message"):
-                self.parent_window.show_warning_message(msg, 4000)
         
         return clamped_h, clamped_m
 

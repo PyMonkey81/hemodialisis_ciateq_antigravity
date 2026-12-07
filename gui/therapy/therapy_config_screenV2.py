@@ -612,10 +612,13 @@ class TherapyConfigScreen(QWidget):
 
                     # 2b. Rango de edición: 0.00 - 2.00 L/h. Fuera de rango: no escribir.
                     if val_float > 2.0:
-                        if self.parent_window and hasattr(self.parent_window, "show_warning_message"):
-                            self.parent_window.show_warning_message(
-                                "Flujo UF fuera de rango (máximo 2.00 L/h)", 4000
-                            )
+                        if self.parent_window:
+                            if hasattr(self.parent_window, "show_ack_alert"):
+                                self.parent_window.show_ack_alert("Flujo UF fuera de rango (máximo 2.00 L/h)")
+                            elif hasattr(self.parent_window, "show_warning_message"):
+                                self.parent_window.show_warning_message(
+                                    "Flujo UF fuera de rango (máximo 2.00 L/h)", 4000
+                                )
                         return
                     val_float = max(0.0, val_float)
 

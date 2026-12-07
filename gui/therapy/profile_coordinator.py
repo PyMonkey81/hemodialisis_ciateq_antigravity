@@ -71,7 +71,7 @@ class ProfileCoordinator:
             can_change, msg = self.can_configure_conductivity_profile(allow_disable=False)
             if not can_change:
                 if show_message:
-                    self.window.show_warning_message(msg, 4500)
+                    self.window.show_ack_alert(msg)
                 return False
 
         ok, msg = validate_profile(profile)
@@ -82,7 +82,7 @@ class ProfileCoordinator:
 
         if not save_profile(profile):
             if show_message:
-                self.window.show_error_message("No se pudo guardar el perfil de conductividad", 5000)
+                self.window.show_ack_alert("No se pudo guardar el perfil de conductividad")
             return False
 
         self.window.conductivity_profile = profile
@@ -119,7 +119,7 @@ class ProfileCoordinator:
 
         if not save_profile(disabled):
             if show_message:
-                self.window.show_error_message("No se pudo desactivar el perfil de conductividad", 5000)
+                self.window.show_ack_alert("No se pudo desactivar el perfil de conductividad")
             return False
 
         self.window.conductivity_profile = disabled
@@ -254,7 +254,7 @@ class ProfileCoordinator:
             can_change, msg = self.can_configure_uf_profile(allow_disable=False)
             if not can_change:
                 if show_message:
-                    self.window.show_warning_message(msg, 4500)
+                    self.window.show_ack_alert(msg)
                 return False
 
         ok, msg = validate_uf_profile(profile)
@@ -265,7 +265,7 @@ class ProfileCoordinator:
 
         if not save_uf_profile(profile):
             if show_message:
-                self.window.show_error_message("No se pudo guardar el perfil de UF", 5000)
+                self.window.show_ack_alert("No se pudo guardar el perfil de UF")
             return False
 
         self.window.uf_profile = profile
@@ -302,7 +302,7 @@ class ProfileCoordinator:
 
         if not save_uf_profile(disabled):
             if show_message:
-                self.window.show_error_message("No se pudo desactivar el perfil de UF", 5000)
+                self.window.show_ack_alert("No se pudo desactivar el perfil de UF")
             return False
 
         self.window.uf_profile = disabled

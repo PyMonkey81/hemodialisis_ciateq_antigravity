@@ -11,28 +11,45 @@ class OperatorAlerts:
     def __init__(self, window):
         self.window = window
 
+    def _has_red_alarm(self) -> bool:
+        return any(alarm_level == "rojo" for _, _, alarm_level in getattr(self.window, "active_alarms", []))
+
+    def _trigger_short_yellow_beep(self):
+        """Pitido corto de 400 ms con luz amarilla fija (sin parpadeo)."""
+        if self._has_red_alarm():
+            return
+        led_bar = getattr(self.window, "led_bar", None)
+        if led_bar is None:
+            return
+        cmd = led_bar.CMD_YELLOW_SOLID
+        led_bar.send_state(cmd, silence_buzzer=False)
+
+        def _silence_after_beep():
+            bar = getattr(self.window, "led_bar", None)
+            if bar is None or self._has_red_alarm():
+                return
+            if getattr(self.window, "_pause_yellow_active", False) or getattr(self.window, "_operator_alert_active", False):
+                bar.send_state(cmd, silence_buzzer=True)
+
+        QTimer.singleShot(400, _silence_after_beep)
+
     def begin_operator_alert(self, level: str = "warning"):
-        if any(alarm_level == "rojo" for _, _, alarm_level in self.window.active_alarms):
+        if self._has_red_alarm():
             logger.info("Aviso de operador omitido: hay una alarma roja activa")
             return
 
-        if self.window._operator_alert_active:
+        if getattr(self.window, "_operator_alert_active", False):
             logger.info("Aviso de operador ya activo")
             return
 
-        command_by_level = {
-            "warning": self.window.led_bar.CMD_YELLOW_FLASH,
-            "error": self.window.led_bar.CMD_RED_SOLID,
-            "info": self.window.led_bar.CMD_CYAN_SOLID,
-        }
-        cmd = command_by_level.get(level, self.window.led_bar.CMD_YELLOW_FLASH)
+        cmd = self.window.led_bar.CMD_YELLOW_SOLID if hasattr(self.window, "led_bar") and self.window.led_bar else None
         self.window._operator_alert_active = True
         self.window._operator_alert_cmd = cmd
-        self.window.led_bar.send_state(cmd, silence_buzzer=False)
+        self._trigger_short_yellow_beep()
         logger.info("Aviso de operador iniciado: %s", level)
 
     def end_operator_alert(self):
-        if not self.window._operator_alert_active:
+        if not getattr(self.window, "_operator_alert_active", False):
             return
 
         self.window._operator_alert_active = False
@@ -41,20 +58,24 @@ class OperatorAlerts:
         self.window.update_led_bar_state()
 
     def update_led_bar_state(self):
-        """Actualiza el estado de la barra LED según las alarmas activas"""
+        """Actualiza el estado de la barra LED según prioridad: roja > pausa > aviso > resto."""
         if not hasattr(self.window, 'led_bar') or self.window.led_bar is None:
             return  # Evita error si aún no se ha creado o ya se cerró
 
-        if any(level == "rojo" for _, _, level in self.window.active_alarms):
+        if self._has_red_alarm():
             self.window.led_bar.send_state(
                 self.window.led_bar.CMD_RED_SOLID,
                 silence_buzzer=self.window.buzzer_silenced_by_user,
             )
             return
 
+        if getattr(self.window, "_pause_yellow_active", False):
+            self.window.led_bar.send_state(self.window.led_bar.CMD_YELLOW_SOLID, silence_buzzer=True)
+            return
+
         if getattr(self.window, "_operator_alert_active", False):
-            if self.window._operator_alert_cmd:
-                self.window.led_bar.send_state(self.window._operator_alert_cmd, silence_buzzer=False)
+            cmd = getattr(self.window, "_operator_alert_cmd", None) or self.window.led_bar.CMD_YELLOW_SOLID
+            self.window.led_bar.send_state(cmd, silence_buzzer=True)
             return
 
         if not self.window.serial_comm or not self.window.serial_comm.is_connected:
@@ -199,9 +220,23 @@ class OperatorAlerts:
         texto = aviso["texto"]
         QTimer.singleShot(0, lambda: self.window._show_catalog_dialog(texto))
 
+    def show_ack_alert(self, texto: str):
+        """Muestra un aviso modal de un solo botón (Aceptar) con pitido corto y amarillo fijo."""
+        self._show_catalog_dialog(texto)
+
     def _show_catalog_dialog(self, texto: str):
-        """Abre el diálogo de aviso del catálogo (llamado desde QTimer cuando _timer_lock está liberado)"""
-        dialog = FloatingConfirmDialog(self.window)
-        dialog.btn_cancel.hide()
-        dialog.btn_accept.setText("Aceptar")
-        dialog.show_confirm(texto, accept_text="Aceptar", cancel_text="")
+        """Abre el diálogo modal de aviso con Aceptar, pitido corto y amarillo fijo."""
+        if getattr(self.window, "_ack_dialog_open", False):
+            logger.info("Aviso modal omitido: ya hay otro diálogo abierto")
+            return
+
+        self.window._ack_dialog_open = True
+        self.begin_operator_alert("warning")
+        try:
+            dialog = FloatingConfirmDialog(self.window)
+            dialog.btn_cancel.hide()
+            dialog.btn_accept.setText("Aceptar")
+            dialog.show_confirm(texto, accept_text="Aceptar", cancel_text="")
+        finally:
+            self.window._ack_dialog_open = False
+            self.end_operator_alert()
