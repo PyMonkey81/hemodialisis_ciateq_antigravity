@@ -575,10 +575,21 @@ class DialysisScreen(QWidget):
         vitals_btns_layout.setContentsMargins(8, 8, 8, 8)
         vitals_btns_layout.setSpacing(12)
 
-        self.btn_nibp_measure = QPushButton("MEDIR AHORA")
-        self.btn_nibp_measure.setMinimumHeight(64)
+        self.btn_nibp_measure = QPushButton("MEDIR\nAHORA")
+        self.btn_nibp_measure.setFixedHeight(64)
         self.btn_nibp_measure.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self.btn_nibp_measure.clicked.connect(self._on_nibp_measure_clicked)
+
+        self.btn_nibp_config = QPushButton("CONFIG.")
+        self.btn_nibp_config.setFixedHeight(64)
+        self.btn_nibp_config.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        self.btn_nibp_config.clicked.connect(self._open_nibp_program_dialog)
+
+        vitals_top_row = QHBoxLayout()
+        vitals_top_row.setContentsMargins(0, 0, 0, 0)
+        vitals_top_row.setSpacing(12)
+        vitals_top_row.addWidget(self.btn_nibp_measure, 1)
+        vitals_top_row.addWidget(self.btn_nibp_config, 1)
 
         self.btn_nibp_history = QPushButton("HISTORIAL")
         self.btn_nibp_history.setMinimumHeight(80)
@@ -604,7 +615,7 @@ class DialysisScreen(QWidget):
         vitals_bottom_row.addWidget(self.btn_nibp_history)
         vitals_bottom_row.addWidget(self.btn_nibp_limits)
 
-        vitals_btns_layout.addWidget(self.btn_nibp_measure)
+        vitals_btns_layout.addLayout(vitals_top_row)
         vitals_btns_layout.addLayout(vitals_bottom_row)
         vitals_layout.addLayout(vitals_btns_layout)
 
@@ -626,21 +637,28 @@ class DialysisScreen(QWidget):
         layout.addWidget(self.graph_container, 1, 1, 1, 1)
 
         # ==================== BOTONES DE CONTROL ====================
+        buttons_row_layout = QHBoxLayout()
+        buttons_row_layout.setContentsMargins(0, 0, 0, 0)
+        buttons_row_layout.setSpacing(12)
+
         self.buttons_container = QFrame()
-        self.buttons_container.setMinimumWidth(400)
+        self.buttons_container.setMinimumWidth(300)
         self.buttons_container.setObjectName("card")
 
-        buttons_outer_layout = QHBoxLayout(self.buttons_container)
-        buttons_outer_layout.setSpacing(10)
-        buttons_outer_layout.setContentsMargins(14, 14, 14, 14)
-
-        main_buttons_grid = QGridLayout()
+        main_buttons_grid = QGridLayout(self.buttons_container)
         main_buttons_grid.setSpacing(10)
+        main_buttons_grid.setContentsMargins(14, 14, 14, 14)
         for i in range(3):
             main_buttons_grid.setColumnStretch(i, 1)
 
-        side_buttons_col = QVBoxLayout()
+        self.side_buttons_container = QFrame()
+        self.side_buttons_container.setObjectName("card")
+        self.side_buttons_container.setFixedWidth(180)
+        self.side_buttons_container.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Preferred)
+
+        side_buttons_col = QVBoxLayout(self.side_buttons_container)
         side_buttons_col.setSpacing(10)
+        side_buttons_col.setContentsMargins(14, 14, 14, 14)
 
         self.action_buttons = {}
         self.stop_treatment_callback = getattr(self.parent_window, "stop_treatment", lambda: None)
@@ -671,7 +689,7 @@ class DialysisScreen(QWidget):
             self.action_buttons[text] = btn
             main_buttons_grid.addWidget(btn, i // 3, i % 3)
 
-        # Columna independiente a la derecha del bloque 3x3
+        # Tarjeta lateral independiente con 3 botones verticales
         side_button_config = [
             ("HEPARINA", "nav", self.show_heparin_config_screen),
             ("APLICAR\nBOLO", "nav", self.apply_bolus_clicked),
@@ -680,17 +698,16 @@ class DialysisScreen(QWidget):
 
         for text, color_role, callback in side_button_config:
             btn = QPushButton(text)
-            btn.setFixedHeight(78)
-            btn.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+            btn.setFixedSize(152, 78)
             btn.setProperty("color_role", color_role)
             btn.clicked.connect(callback)
             self.action_buttons[text] = btn
             side_buttons_col.addWidget(btn)
 
-        buttons_outer_layout.addLayout(main_buttons_grid, 3)
-        buttons_outer_layout.addLayout(side_buttons_col, 1)
+        buttons_row_layout.addWidget(self.buttons_container, 1)
+        buttons_row_layout.addWidget(self.side_buttons_container, 0)
 
-        layout.addWidget(self.buttons_container, 1, 0, 1, 1)
+        layout.addLayout(buttons_row_layout, 1, 0, 1, 1)
 
     def apply_theme_styles(self, theme_name: str | None = None):
         tokens = ThemeManager.get_tokens(theme_name)
@@ -705,7 +722,8 @@ class DialysisScreen(QWidget):
         )
         for card in (
             self.blood_card, self.dialysate_card, self.uf_card,
-            self.vitals_card, self.graph_container, self.buttons_container
+            self.vitals_card, self.graph_container, self.buttons_container,
+            self.side_buttons_container
         ):
             card.setStyleSheet(card_style)
 
@@ -815,7 +833,7 @@ class DialysisScreen(QWidget):
                 color: {tokens.get('btn_disabled_text', '#64748b')};
             }}
         """
-        for v_btn in (self.btn_nibp_measure, self.btn_nibp_history, self.btn_nibp_limits):
+        for v_btn in (self.btn_nibp_measure, self.btn_nibp_config, self.btn_nibp_history, self.btn_nibp_limits):
             v_btn.setStyleSheet(vitals_btn_style)
 
         for btn in getattr(self, "blood_flow_buttons", []):
@@ -1178,6 +1196,118 @@ class DialysisScreen(QWidget):
 
     def on_spo2_checkbox_changed(self):
         self._update_hr_display()
+
+    def _open_nibp_program_dialog(self):
+        from gui.therapy.nibp_config_screen import INTERVAL_OPTIONS_MIN
+
+        nibp_screen = getattr(self.parent_window, "nibp_screen", None)
+        if nibp_screen is not None and hasattr(nibp_screen, "_load_config"):
+            nibp_screen._config = nibp_screen._load_config()
+            if hasattr(nibp_screen, "_apply_config_to_ui"):
+                nibp_screen._apply_config_to_ui()
+            cfg = dict(nibp_screen._config)
+        else:
+            cfg = {"interval_min": 15, "spo2_enabled": False}
+
+        tokens = ThemeManager.get_tokens()
+        is_mono = bool(tokens.get("monochrome", False))
+        dialog_bg = tokens.get("bg_card", tokens.get("bg_main", "#ebebeb"))
+        dialog_border = tokens.get("border_strong", tokens.get("border_card", "#9ca3af"))
+        text_primary = tokens.get("text_primary", "#1e293b")
+        bg_input = tokens.get("bg_input", "#e2e8f0")
+        accent = tokens.get("accent", "#3b82f6")
+        accept_bg = tokens.get("success", "#16a34a")
+        accept_fg = text_primary if is_mono else "#ffffff"
+        cancel_bg = tokens.get("bg_card_alt", "#D9E0E8") if is_mono else tokens.get("nav_btn_bg", "#0f172a")
+        cancel_fg = text_primary if is_mono else "#ffffff"
+
+        dialog = QDialog(self.window())
+        dialog.setWindowTitle("Programar presión arterial")
+        dialog.setWindowFlags(Qt.FramelessWindowHint | Qt.Dialog)
+        dialog.setModal(True)
+        dialog.setStyleSheet(f"""
+            QDialog {{
+                background-color: {dialog_bg};
+                border: 2px solid {dialog_border};
+                border-radius: 12px;
+            }}
+        """)
+
+        dlg_layout = QVBoxLayout(dialog)
+        dlg_layout.setContentsMargins(24, 24, 24, 24)
+        dlg_layout.setSpacing(16)
+
+        title_lbl = QLabel("Programar presión arterial")
+        title_lbl.setAlignment(Qt.AlignCenter)
+        title_lbl.setStyleSheet(
+            f"color: {text_primary}; font-size: 24px; font-weight: bold; background: transparent; border: none;"
+        )
+        dlg_layout.addWidget(title_lbl)
+
+        radio_style = f"""
+            QRadioButton {{ color: {text_primary}; font-size: 20px; font-weight: 600; background: transparent; spacing: 10px; }}
+            QRadioButton::indicator {{ width: 26px; height: 26px; border: 2px solid {dialog_border}; border-radius: 13px; background: {bg_input}; }}
+            QRadioButton::indicator:checked {{ background-color: {accent}; border-color: {accent}; }}
+        """
+        saved_interval = cfg.get("interval_min", 15)
+        if saved_interval not in INTERVAL_OPTIONS_MIN:
+            saved_interval = INTERVAL_OPTIONS_MIN[0]
+
+        interval_group = QButtonGroup(dialog)
+        interval_radios = {}
+        for minutes in INTERVAL_OPTIONS_MIN:
+            rb = QRadioButton(f"{minutes} minutos")
+            rb.setStyleSheet(radio_style)
+            rb.setChecked(minutes == saved_interval)
+            interval_group.addButton(rb, minutes)
+            interval_radios[minutes] = rb
+            dlg_layout.addWidget(rb)
+
+        chk_spo2 = QCheckBox("SpO2")
+        chk_spo2.setStyleSheet(f"""
+            QCheckBox {{ color: {text_primary}; font-size: 20px; font-weight: bold; background: transparent; spacing: 10px; }}
+            QCheckBox::indicator {{ width: 28px; height: 28px; border: 2px solid {dialog_border}; border-radius: 4px; background: {bg_input}; }}
+            QCheckBox::indicator:checked {{ background-color: {accent}; border-color: {accent}; }}
+        """)
+        chk_spo2.setChecked(bool(cfg.get("spo2_enabled", False)))
+        if nibp_screen is not None and hasattr(nibp_screen, "_on_chk_spo2_toggled"):
+            chk_spo2.toggled.connect(nibp_screen._on_chk_spo2_toggled)
+        dlg_layout.addWidget(chk_spo2)
+
+        btn_row = QHBoxLayout()
+        btn_row.setSpacing(14)
+
+        btn_accept = QPushButton("Aceptar")
+        btn_accept.setFixedHeight(64)
+        btn_accept.setCursor(Qt.PointingHandCursor)
+        btn_accept.setStyleSheet(
+            f"QPushButton {{ background-color: {accept_bg}; color: {accept_fg}; font-size: 20px; font-weight: bold; border-radius: 10px; border: none; }}"
+        )
+        btn_accept.clicked.connect(dialog.accept)
+
+        btn_cancel = QPushButton("Cancelar")
+        btn_cancel.setFixedHeight(64)
+        btn_cancel.setCursor(Qt.PointingHandCursor)
+        btn_cancel.setStyleSheet(
+            f"QPushButton {{ background-color: {cancel_bg}; color: {cancel_fg}; font-size: 20px; font-weight: bold; border-radius: 10px; border: none; }}"
+        )
+        btn_cancel.clicked.connect(dialog.reject)
+
+        btn_row.addWidget(btn_accept, 1)
+        btn_row.addWidget(btn_cancel, 1)
+        dlg_layout.addLayout(btn_row)
+
+        dialog.resize(440, 460)
+        if dialog.exec() == QDialog.Accepted and nibp_screen is not None:
+            selected_interval = interval_group.checkedId()
+            if selected_interval not in INTERVAL_OPTIONS_MIN:
+                selected_interval = saved_interval
+            nibp_screen._config["interval_min"] = selected_interval
+            nibp_screen._config["auto_during_therapy"] = True
+            nibp_screen._save_config()
+            if hasattr(nibp_screen, "_apply_config_to_ui"):
+                nibp_screen._apply_config_to_ui()
+            nibp_screen.settings_applied.emit(dict(nibp_screen._config))
 
     def set_priming_buttons_state(self, enable_start_priming: bool, enable_stop_priming: bool):
         btn_start_priming = (

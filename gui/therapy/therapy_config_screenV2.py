@@ -143,8 +143,8 @@ class TherapyConfigScreen(QWidget):
 
         self._summary_value_labels = {}
         summary_grid = QGridLayout()
-        summary_grid.setHorizontalSpacing(24)
-        summary_grid.setVerticalSpacing(12)
+        summary_grid.setHorizontalSpacing(28)
+        summary_grid.setVerticalSpacing(20)
 
         summary_items = [
             ("uf_final", "Ultrafiltración final:"),
@@ -175,19 +175,18 @@ class TherapyConfigScreen(QWidget):
         summary_grid.setColumnStretch(1, 1)
         summary_grid.setColumnStretch(2, 1)
         summary_grid.setColumnStretch(3, 1)
-        summary_layout.addLayout(summary_grid)
-        summary_layout.addStretch(1)
+        summary_layout.addLayout(summary_grid, 1)
 
         nav_row = QHBoxLayout()
         nav_row.setSpacing(15)
         nav_row.addStretch(1)
-        self.btn_history = QPushButton("Historial")
-        self.btn_history.setFixedSize(220, 56)
+        self.btn_history = QPushButton("HISTORIAL DE\nTERAPIAS")
+        self.btn_history.setFixedSize(260, 84)
         if self.parent_window and hasattr(self.parent_window, "show_history_screen"):
             self.btn_history.clicked.connect(self.parent_window.show_history_screen)
 
         self.btn_close = QPushButton("Cerrar")
-        self.btn_close.setFixedSize(220, 56)
+        self.btn_close.setFixedSize(220, 84)
         if self.parent_window and hasattr(self.parent_window, "show_dialysis_screen"):
             self.btn_close.clicked.connect(self.parent_window.show_dialysis_screen)
 
@@ -218,11 +217,11 @@ class TherapyConfigScreen(QWidget):
         accent = t.get("accent", "#3b82f6")
         btn_bg = t.get("btn_primary_bg", "#0f172a")
 
-        label_style = f"font-family: 'Segoe UI', Arial, sans-serif; font-size: 22px; color: {text_secondary}; font-weight: 600;"
+        label_style = f"font-family: 'Segoe UI', Arial, sans-serif; font-size: 32px; color: {text_secondary}; font-weight: 600;"
         for lbl in self._field_labels:
             lbl.setStyleSheet(label_style)
 
-        val_style = f"font-family: {self.input_font_family}; font-size: 24px; color: {text_primary}; font-weight: bold;"
+        val_style = f"font-family: {self.input_font_family}; font-size: 44px; color: {text_primary}; font-weight: bold;"
         for lbl_val in getattr(self, "_summary_value_labels", {}).values():
             lbl_val.setStyleSheet(val_style)
 
@@ -329,7 +328,7 @@ class TherapyConfigScreen(QWidget):
             QLabel#card_title {{
                 font-family: 'Segoe UI', Arial, sans-serif;
                 color: {text_primary};
-                font-size: 28px;
+                font-size: 36px;
                 font-weight: bold;
                 border-bottom: 1px solid {border};
                 padding-bottom: 10px;

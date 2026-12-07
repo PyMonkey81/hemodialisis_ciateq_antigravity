@@ -877,6 +877,10 @@ def test_dialysis_conductivity_dialysate_flow_profiles_and_ptm_gauge(qapp):
     assert not hasattr(ds, "tmp_val")
     assert "REINFUNDIR" in ds.action_buttons
     assert not ds.action_buttons["REINFUNDIR"].isEnabled()
+    assert hasattr(ds, "side_buttons_container")
+    assert ds.side_buttons_container is not ds.buttons_container
+    assert ds.action_buttons["HEPARINA"].parentWidget() is ds.side_buttons_container
+    assert ds.action_buttons["INICIAR"].parentWidget() is ds.buttons_container
     assert "PERFILES" in ds.action_buttons
     assert "RESUMEN\nTERAPIA" in ds.action_buttons
     assert "INICIO DE\nCEBADO" in ds.action_buttons
@@ -986,6 +990,12 @@ def test_therapy_summary_screen_fields_and_completion_banner(qapp):
     parent = DummyParent()
     summary = TherapyConfigScreen(parent=parent, values_dict=parent.current_values)
     assert summary.lbl_title.text() == "Resumen de la terapia"
+    assert summary.btn_history.text() == "HISTORIAL DE\nTERAPIAS"
+    assert summary.btn_history.height() >= 80
+    assert "font-size: 36px" in summary.styleSheet()
+    assert "font-size: 32px" in summary._field_labels[0].styleSheet()
+    assert "font-size: 44px" in summary._summary_value_labels["qb"].styleSheet()
+    assert "font-weight: bold" in summary._summary_value_labels["qb"].styleSheet()
     assert not summary.lbl_completed_banner.isVisible()
     for lbl in summary._summary_value_labels.values():
         assert lbl.text() == "—"
@@ -1014,3 +1024,80 @@ def test_therapy_summary_screen_fields_and_completion_banner(qapp):
     assert summary._summary_value_labels["ktv"].text() == "1.15"
     assert summary._summary_value_labels["heparin_total"].text() == "2.50 mL"
     assert summary._summary_value_labels["sodium"].text() == "—"
+
+
+def test_vitals_config_popup_and_nibp_config_without_spo2(qapp, tmp_path):
+    from PySide6.QtWidgets import QCheckBox, QDialog, QRadioButton
+    from gui.therapy.dialysis_screenV2 import DialysisScreen
+    from gui.therapy.nibp_config_screen import INTERVAL_OPTIONS_MIN, NibpConfigScreen
+
+    class DummyParent(QWidget):
+        def __init__(self):
+            super().__init__()
+            self.current_values = {}
+            self.state = MagicMock()
+            self.state.current_phase = TreatmentPhase.IDLE
+            self.state.current_gemma_state = GemmaState.A1
+
+    parent = DummyParent()
+    nibp_scr = NibpConfigScreen(parent=parent)
+    assert not hasattr(nibp_scr, "chk_spo2")
+    assert not hasattr(nibp_scr, "lbl_spo2_value")
+    assert not hasattr(nibp_scr, "lbl_spo2_status")
+
+    parent.nibp_screen = nibp_scr
+    ds = DialysisScreen(parent=parent, values_dict=parent.current_values)
+    parent.dialysis_screen = ds
+
+    assert ds.btn_nibp_measure.text() == "MEDIR\nAHORA"
+    assert ds.btn_nibp_measure.height() == 64
+    assert ds.btn_nibp_config.text() == "CONFIG."
+    assert ds.btn_nibp_config.height() == 64
+
+    emitted_settings = []
+    nibp_scr.settings_applied.connect(lambda cfg: emitted_settings.append(cfg))
+    spo2_on = []
+    nibp_scr.spo2_on_requested.connect(lambda: spo2_on.append(True))
+
+    cfg_state = {
+        "patient_mode": "adult",
+        "method": 2,
+        "start_pressure_mmhg": 160,
+        "auto_during_therapy": False,
+        "interval_min": 10,
+        "spo2_enabled": False,
+    }
+    nibp_scr._load_config = MagicMock(side_effect=lambda: dict(cfg_state))
+    nibp_scr._save_config = MagicMock(side_effect=lambda: cfg_state.update(nibp_scr._config))
+
+    # Cancelar no guarda ni emite settings_applied
+    with patch.object(QDialog, "exec", return_value=QDialog.Rejected):
+        ds._open_nibp_program_dialog()
+    assert emitted_settings == []
+    assert cfg_state["interval_min"] == 10
+    assert cfg_state["auto_during_therapy"] is False
+
+    # Aceptar con nuevo intervalo y SpO2 toggled
+    def fake_accept():
+        dlgs = [d for d in parent.findChildren(QDialog) if d.windowTitle() == "Programar presión arterial"]
+        assert len(dlgs) >= 1
+        self_dlg = dlgs[-1]
+        radios = self_dlg.findChildren(QRadioButton)
+        assert [r.text() for r in radios] == [f"{m} minutos" for m in INTERVAL_OPTIONS_MIN]
+        assert radios[1].isChecked()  # 10 min guardado
+        radios[3].setChecked(True)    # 30 min
+        chk = self_dlg.findChild(QCheckBox)
+        assert chk is not None
+        chk.setChecked(True)
+        return QDialog.Accepted
+
+    with patch.object(QDialog, "exec", side_effect=fake_accept):
+        ds._open_nibp_program_dialog()
+
+    assert spo2_on == [True]
+    assert cfg_state["spo2_enabled"] is True
+    assert cfg_state["interval_min"] == 30
+    assert cfg_state["auto_during_therapy"] is True
+    assert len(emitted_settings) == 1
+    assert emitted_settings[0]["interval_min"] == 30
+    assert emitted_settings[0]["auto_during_therapy"] is True

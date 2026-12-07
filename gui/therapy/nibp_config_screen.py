@@ -184,17 +184,6 @@ class NibpConfigScreen(QWidget):
         self._hint_labels.append(auto_hint)
         nibp_layout.addWidget(auto_hint)
 
-        spo2_row = QHBoxLayout()
-        spo2_row.setSpacing(12)
-        self.chk_spo2 = QCheckBox("SpO2")
-        self.chk_spo2.toggled.connect(self._on_chk_spo2_toggled)
-        self.lbl_spo2_value = self._make_value_label("SpO2", "----")
-        self.lbl_spo2_status = self._make_value_label("Estado SpO2", "-----".ljust(_SPO2_STATUS_WIDTH))
-        spo2_row.addWidget(self.chk_spo2)
-        spo2_row.addWidget(self.lbl_spo2_value)
-        spo2_row.addWidget(self.lbl_spo2_status, 1)
-        nibp_layout.addLayout(spo2_row)
-
         buttons_row = QHBoxLayout()
         buttons_row.setSpacing(12)
         self.btn_reset = QPushButton("Reset módulo")
@@ -333,8 +322,7 @@ class NibpConfigScreen(QWidget):
             QCheckBox::indicator {{ width: 28px; height: 28px; border: 2px solid {border_strong}; border-radius: 4px; background: {bg_input}; }}
             QCheckBox::indicator:checked {{ background-color: {accent}; border-color: {accent}; }}
         """
-        for chk in (self.chk_auto, self.chk_spo2):
-            chk.setStyleSheet(chk_style)
+        self.chk_auto.setStyleSheet(chk_style)
 
         btn_style = f"""
             QPushButton {{
@@ -408,8 +396,6 @@ class NibpConfigScreen(QWidget):
         index = self.cmb_interval.findData(interval)
         self.cmb_interval.setCurrentIndex(index if index >= 0 else 0)
 
-        self.chk_spo2.setChecked(bool(self._config.get("spo2_enabled", False)))
-
     def _selected_ktv_frequency_minutes(self) -> int:
         text = self.cmb_ktv_freq.currentText() if hasattr(self, "cmb_ktv_freq") else "Deshabilitado"
         return {"15 minutos": 15, "30 minutos": 30, "Deshabilitado": 0}.get(text, 0)
@@ -469,7 +455,6 @@ class NibpConfigScreen(QWidget):
         self._config["start_pressure_mmhg"] = self.cmb_start_pressure.currentData()
         self._config["auto_during_therapy"] = self.chk_auto.isChecked()
         self._config["interval_min"] = self.cmb_interval.currentData()
-        self._config["spo2_enabled"] = self.chk_spo2.isChecked()
 
         self._save_config()
         self.settings_applied.emit(dict(self._config))
@@ -548,6 +533,8 @@ class NibpConfigScreen(QWidget):
         pass
 
     def update_spo2(self, data):
+        if not hasattr(self, "lbl_spo2_value") or not hasattr(self, "lbl_spo2_status"):
+            return
         if not data:
             self.lbl_spo2_value.setText("SpO2: ----")
             self.lbl_spo2_status.setText(f"Estado SpO2: {'-----'.ljust(_SPO2_STATUS_WIDTH)}")
