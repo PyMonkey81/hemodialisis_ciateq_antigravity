@@ -52,26 +52,12 @@ class TankGauge(QWidget):
         self.update()
 
     def _find_config_host(self):
-        """Busca el ancestro o ventana principal que contiene config_manager."""
-        from PySide6.QtWidgets import QApplication
-
-        candidates = []
+        """Sube por parent() hasta encontrar el objeto que contiene config_manager."""
         node = self
         while node is not None:
-            candidates.append(node)
+            if getattr(node, "config_manager", None) is not None:
+                return node
             node = node.parent() if hasattr(node, "parent") else None
-        win = self.window()
-        if win is not None and win not in candidates:
-            candidates.append(win)
-        app = QApplication.instance()
-        if app is not None:
-            for w in app.topLevelWidgets():
-                if w not in candidates:
-                    candidates.append(w)
-
-        for obj in candidates:
-            if getattr(obj, "config_manager", None) is not None:
-                return obj
         return None
 
     def _sync_art_limits_to_system(self, low_val: float, high_val: float) -> bool:
