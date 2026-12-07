@@ -12,7 +12,10 @@ class OperatorAlerts:
         self.window = window
 
     def _has_red_alarm(self) -> bool:
-        return any(alarm_level == "rojo" for _, _, alarm_level in getattr(self.window, "active_alarms", []))
+        if any(alarm_level == "rojo" for _, _, alarm_level in getattr(self.window, "active_alarms", [])):
+            return True
+        nibp_grafcet = getattr(self.window, "nibp_limits_grafcet", None)
+        return bool(getattr(nibp_grafcet, "alarm_active", False))
 
     def _trigger_short_yellow_beep(self):
         """Pitido corto de 400 ms con luz amarilla fija (sin parpadeo)."""
@@ -63,9 +66,23 @@ class OperatorAlerts:
             return  # Evita error si aún no se ha creado o ya se cerró
 
         if self._has_red_alarm():
+            has_critical_red = any(
+                level == "rojo" for _, _, level in getattr(self.window, "active_alarms", [])
+            )
+            nibp_grafcet = getattr(self.window, "nibp_limits_grafcet", None)
+            nibp_red = bool(getattr(nibp_grafcet, "alarm_active", False))
+            if has_critical_red and nibp_red:
+                silence = bool(
+                    getattr(self.window, "buzzer_silenced_by_user", False)
+                    and getattr(nibp_grafcet, "buzzer_silenced", False)
+                )
+            elif has_critical_red:
+                silence = bool(getattr(self.window, "buzzer_silenced_by_user", False))
+            else:
+                silence = bool(getattr(nibp_grafcet, "buzzer_silenced", False))
             self.window.led_bar.send_state(
                 self.window.led_bar.CMD_RED_SOLID,
-                silence_buzzer=self.window.buzzer_silenced_by_user,
+                silence_buzzer=silence,
             )
             return
 
@@ -219,6 +236,29 @@ class OperatorAlerts:
 
         texto = aviso["texto"]
         QTimer.singleShot(0, lambda: self.window._show_catalog_dialog(texto))
+
+    def show_nibp_limit_alarm(self, texto: str):
+        """Muestra alerta roja fija con buzzer para límite NIBP; Aceptar silencia con CMD_SILENCE."""
+        if hasattr(self.window, "update_led_bar_state"):
+            self.window.update_led_bar_state()
+
+        if getattr(self.window, "_ack_dialog_open", False):
+            logger.info("Aviso modal NIBP omitido: ya hay otro diálogo abierto")
+            return
+
+        self.window._ack_dialog_open = True
+        try:
+            dialog = FloatingConfirmDialog(self.window)
+            dialog.btn_cancel.hide()
+            dialog.btn_accept.setText("Aceptar")
+            dialog.show_confirm(texto, accept_text="Aceptar", cancel_text="")
+        finally:
+            self.window._ack_dialog_open = False
+            nibp_grafcet = getattr(self.window, "nibp_limits_grafcet", None)
+            if nibp_grafcet is not None and hasattr(nibp_grafcet, "silence_buzzer"):
+                nibp_grafcet.silence_buzzer()
+            if hasattr(self.window, "update_led_bar_state"):
+                self.window.update_led_bar_state()
 
     def show_ack_alert(self, texto: str):
         """Muestra un aviso modal de un solo botón (Aceptar) con pitido corto y amarillo fijo."""

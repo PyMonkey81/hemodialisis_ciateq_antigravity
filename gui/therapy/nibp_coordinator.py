@@ -1,6 +1,7 @@
 import logging
 
 from connection.nibp_par_communication import NibpParCommunication
+from core.nibp.nibp_limits_grafcet import NibpLimitsGrafcet
 from core.state_manager import GemmaState, TreatmentPhase
 from utilities.platform_runtime import (
     get_runtime_config_path,
@@ -40,6 +41,14 @@ class NibpCoordinator:
         self.window._nibp_auto_last_interval_index = -1
         self.window._nibp_measuring = False
         self.window._prev_treatment_phase = None  # Para detectar transición de no-PAUSED a RUNNING
+        self.window.nibp_limits_grafcet = NibpLimitsGrafcet(
+            on_alarm_triggered=lambda txt: self.window._show_nibp_limit_alarm(txt)
+            if hasattr(self.window, "_show_nibp_limit_alarm")
+            else None,
+            on_alarm_cleared=lambda: self.window.update_led_bar_state()
+            if hasattr(self.window, "update_led_bar_state")
+            else None,
+        )
         self.window._load_nibp_config_and_apply()
 
     def _apply_nibp_auto_spo2_for_phase(self, phase: TreatmentPhase):
@@ -130,10 +139,16 @@ class NibpCoordinator:
     def _on_nibp_error_message(self, error_code: str, error_text: str):
         logger.warning(f"[NIBP] {error_code}: {error_text}")
         self.window._nibp_measuring = False
+        grafcet = getattr(self.window, "nibp_limits_grafcet", None)
+        if grafcet is not None:
+            grafcet.on_module_error()
 
     def _on_nibp_measurement_ready(self, sys_mmhg: int, dia_mmhg: int, map_mmhg: int, hr_bpm: int):
         logger.info(f"[NIBP] Medición lista: SYS={sys_mmhg} DIA={dia_mmhg} MAP={map_mmhg} HR={hr_bpm}")
         self.window._nibp_measuring = False
+        grafcet = getattr(self.window, "nibp_limits_grafcet", None)
+        if grafcet is not None:
+            grafcet.on_measurement(sys_mmhg, dia_mmhg, map_mmhg, hr_bpm)
 
     def _on_nibp_measure_requested_for_history(self):
         """Se llama cuando se presiona "Medir ahora": marca la próxima medición como manual."""

@@ -950,11 +950,17 @@ class DialysisScreen(QWidget):
             self.parent_window.show_heparin_config_screen()
 
     def silence_alarms(self):
-        """Llama a acknowledge_all_alarms() de la pantalla de alarmas."""
+        """Llama a acknowledge_all_alarms() y silencia el buzzer de límites NIBP si está activo."""
         if self.parent_window and hasattr(self.parent_window, 'alarms_screen'):
             alarms_screen = self.parent_window.alarms_screen
             if hasattr(alarms_screen, 'acknowledge_all_alarms'):
                 alarms_screen.acknowledge_all_alarms()
+        if self.parent_window:
+            nibp_grafcet = getattr(self.parent_window, "nibp_limits_grafcet", None)
+            if nibp_grafcet is not None and getattr(nibp_grafcet, "alarm_active", False):
+                nibp_grafcet.silence_buzzer()
+                if hasattr(self.parent_window, "update_led_bar_state"):
+                    self.parent_window.update_led_bar_state()
 
     def _on_nibp_measure_clicked(self):
         if self.parent_window:

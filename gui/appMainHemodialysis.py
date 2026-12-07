@@ -962,6 +962,9 @@ class HemodialysisHMI(QMainWindow):
     def show_ack_alert(self, texto: str):
         return self._get_operator_alerts().show_ack_alert(texto)
 
+    def _show_nibp_limit_alarm(self, texto: str):
+        return self._get_operator_alerts().show_nibp_limit_alarm(texto)
+
     def show_catalog_message(self, clave: str, **campos):
         return self._get_operator_alerts().show_catalog_message(clave, **campos)
 
