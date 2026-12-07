@@ -22,8 +22,9 @@ def qapp():
     return app
 
 
-def test_rs08_version_matches_baseline():
-    assert __version__ == "2.30.4"
+def test_rs08_version_matches_baseline(qapp):
+    assert __version__ == "2.40.0"
+    assert MainScreen().lbl_ver_val.text() == "v2.40.0"
 
 
 def test_rs02_heparin_time_locked_during_running_and_paused(qapp):
