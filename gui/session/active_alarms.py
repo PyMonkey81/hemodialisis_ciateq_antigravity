@@ -5,6 +5,7 @@ from connection.led_bar_controller import LedBarController
 from core.alarm_config_manager import AlarmConfigManager
 from core.alarms import AlarmSystem
 from core.state_manager import GemmaState
+from utilities.alarm_csv_logger import AlarmCsvLogger, map_phase_label
 
 logger = logging.getLogger(__name__)
 
@@ -14,6 +15,7 @@ CRITICAL_ALARM_LEVELS = {"CRITICA", "CRÍTICA", "CRITICAL", "ALTA", "HIGH"}
 class ActiveAlarms:
     def __init__(self, window):
         self.window = window
+        self.alarm_csv_logger = AlarmCsvLogger()
 
     def start_monitoring_stack(self):
         # ====================== CONFIGURACIÓN DE ALARMAS (Nueva Arquitectura) ======================
@@ -72,6 +74,29 @@ class ActiveAlarms:
         self.window.refresh_alarms_label()
         self.window.update_led_bar_state()
 
+    def _log_alarm_edge(self, estado: str, idx, value, name, level, limits) -> None:
+        """Registra en CSV únicamente el flanco de entrada/salida de active_alarms."""
+        try:
+            alarm_sys = getattr(self.window, "alarm_system", None)
+            tags = getattr(alarm_sys, "tags", None) if alarm_sys is not None else None
+            tag = (
+                tags[idx]
+                if isinstance(tags, (list, tuple)) and isinstance(idx, int) and 0 <= idx < len(tags)
+                else ""
+            )
+            fase = map_phase_label(getattr(self.window, "state", None))
+            self.alarm_csv_logger.log_edge(
+                estado=estado,
+                nombre=name,
+                tag=tag,
+                valor=value,
+                limits=limits,
+                severidad=level,
+                fase=fase,
+            )
+        except Exception as exc:
+            logger.error("Error registrando flanco de alarma en CSV: %s", exc)
+
     def handle_alarm(self, idx, active, value, name, level, limits):
         found_idx = -1  # buscar si la alarma ya está en la lista de alarmas activas
         for i, (alarm_name, _, _) in enumerate(self.window.active_alarms):
@@ -84,6 +109,7 @@ class ActiveAlarms:
                 # Es una alarma NUEVA que se acaba de activar -> añadir
                 self.window.active_alarms.append((name, value, level))
                 self.window.buzzer_silenced_by_user = False  # Resetear silencio por NUEVA alarma
+                self._log_alarm_edge("ACTIVADA", idx, value, name, level, limits)
                 if hasattr(self.window, "session_tracker"):
                     el_s = (
                         float(self.window.treatment_controller.get_elapsed_seconds())
@@ -100,6 +126,7 @@ class ActiveAlarms:
             if found_idx != -1:
                 # La alarma se normalizó -> eliminar de la lista de activas
                 self.window.active_alarms.pop(found_idx)
+                self._log_alarm_edge("DESACTIVADA", idx, value, name, level, limits)
 
         # Si no quedan alarmas activas, resetear el silencio del buzzer
         if not self.window.active_alarms:
