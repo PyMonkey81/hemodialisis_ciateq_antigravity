@@ -35,7 +35,7 @@ except ImportError:
     def convertir_flujo_a_ciclos(v): return 0.0
     def convertir_litros_h_a_ml_min(v): return 0.0
     def convertir_ml_min_a_litros_h(v): return 0.0
-    def calcular_tasa_uf_desde_objetivo(g, h, m): return None
+    def calcular_tasa_uf_desde_objetivo(g, r, m): return None
 
 try:
     from logic.uf_volume import litros_removidos
@@ -1344,6 +1344,20 @@ class DialysisScreen(QWidget):
                 self.current_values["dialyTempControlSetPoint"] = float(temp_int)
                 self.request_setpoint_change.emit("dialyTempControlSetPoint", float(temp_int))
 
+    def _show_uf_warning(self, msg: str):
+        if self.parent_window:
+            if hasattr(self.parent_window, "show_ack_alert"):
+                self.parent_window.show_ack_alert(msg)
+            elif hasattr(self.parent_window, "show_warning_message"):
+                self.parent_window.show_warning_message(msg, 4000)
+
+    def _get_uf_recalculation_inputs(self) -> tuple[float, float]:
+        if self.parent_window and hasattr(self.parent_window, "get_uf_recalculation_inputs"):
+            return self.parent_window.get_uf_recalculation_inputs()
+        hours = safe_float(self.current_values.get("heparineTherapyHours", 0.0), 0.0)
+        minutes = safe_float(self.current_values.get("heparineTherapyMinutes", 0.0), 0.0)
+        return 0.0, max(0.0, (hours * 60.0) + minutes)
+
     def _open_uf_goal_numpad(self):
         current = safe_float(self.current_values.get("uf_goal_liters", 0.0), 0.0)
         dialog = NumpadDialog(self, initial_value=f"{current:g}", title="Objetivo Total de UF (L)", step=0.1)
@@ -1351,16 +1365,20 @@ class DialysisScreen(QWidget):
             new_value = dialog.get_value()
             if new_value is not None:
                 goal_l = max(0.0, float(new_value))
+                removed_liters, remaining_minutes = self._get_uf_recalculation_inputs()
+                res = calcular_tasa_uf_desde_objetivo(goal_l, removed_liters, remaining_minutes)
+                if res is None:
+                    self._show_uf_warning("No queda tiempo de terapia para recalcular la UF.")
+                    return
+                rate_l_h, ml_min = res
+                if rate_l_h > 2.0:
+                    self._show_uf_warning("Flujo UF fuera de rango (máximo 2.00 L/h)")
+                    return
                 self.current_values["uf_goal_liters"] = goal_l
                 self.uf_goal_val.setText(f"{goal_l:.2f}")
-                hours = safe_float(self.current_values.get("heparineTherapyHours", 0.0), 0.0)
-                minutes = safe_float(self.current_values.get("heparineTherapyMinutes", 0.0), 0.0)
-                res = calcular_tasa_uf_desde_objetivo(goal_l, hours, minutes)
-                if res is not None:
-                    rate_l_h, ml_min = res
-                    self.current_values["ultraFilterPumpSpeed"] = ml_min
-                    self.uf_rate_val.setText(f"{rate_l_h:.2f} L/hora")
-                    self.request_setpoint_change.emit("ultraFilterPumpSpeed", ml_min)
+                self.current_values["ultraFilterPumpSpeed"] = ml_min
+                self.uf_rate_val.setText(f"{rate_l_h:.2f} L/hora")
+                self.request_setpoint_change.emit("ultraFilterPumpSpeed", ml_min)
 
     def _open_uf_rate_numpad(self):
         uf_pump_ml_min = safe_float(self.current_values.get("ultraFilterPumpSpeed", 0.0), 0.0)
@@ -1371,16 +1389,18 @@ class DialysisScreen(QWidget):
             if new_value is not None:
                 val_l_h = float(new_value)
                 if val_l_h > 2.0:
-                    if self.parent_window:
-                        if hasattr(self.parent_window, "show_ack_alert"):
-                            self.parent_window.show_ack_alert("Flujo UF fuera de rango (máximo 2.00 L/h)")
-                        elif hasattr(self.parent_window, "show_warning_message"):
-                            self.parent_window.show_warning_message(
-                                "Flujo UF fuera de rango (máximo 2.00 L/h)", 4000
-                            )
+                    self._show_uf_warning("Flujo UF fuera de rango (máximo 2.00 L/h)")
                     return
                 val_l_h = max(0.0, val_l_h)
+                removed_liters, remaining_minutes = self._get_uf_recalculation_inputs()
+                if remaining_minutes <= 0.0:
+                    self._show_uf_warning("No queda tiempo de terapia para recalcular la UF.")
+                    return
+                hours_left = remaining_minutes / 60.0
+                new_goal = round(removed_liters + (val_l_h * hours_left), 2)
                 ml_min = convertir_litros_h_a_ml_min(val_l_h)
+                self.current_values["uf_goal_liters"] = new_goal
+                self.uf_goal_val.setText(f"{new_goal:.2f}")
                 self.current_values["ultraFilterPumpSpeed"] = ml_min
                 self.uf_rate_val.setText(f"{convertir_ml_min_a_litros_h(ml_min):.2f} L/hora")
                 self.request_setpoint_change.emit("ultraFilterPumpSpeed", ml_min)

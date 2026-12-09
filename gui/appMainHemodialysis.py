@@ -848,8 +848,31 @@ class HemodialysisHMI(QMainWindow):
     def update_header_patient_name(self, patient_name: str | None = None):
         return self._get_main_shell().update_header_patient_name(patient_name)
 
+    def get_uf_recalculation_inputs(self) -> tuple[float, float]:
+        """Devuelve (litros_removidos, minutos_restantes) según fase clínica y GEMMA."""
+        from core.state_manager import TreatmentPhase
+        from logic.uf_volume import litros_removidos
+
+        state = getattr(self, "state", None)
+        phase = getattr(state, "current_phase", None)
+        gemma_state = getattr(state, "current_gemma_state", None)
+        gemma_code = getattr(gemma_state, "code", None)
+        in_active_therapy = (
+            phase in (TreatmentPhase.RUNNING, TreatmentPhase.PAUSED)
+            or gemma_code in ("F1", "D3", "A3")
+        )
+        if in_active_therapy:
+            pulses = int(safe_float(self.current_values.get("ultraFilterCycleCount", 0), 0))
+            removed = float(litros_removidos(pulses))
+            remaining_min = float(self.get_remaining_therapy_minutes())
+            return removed, remaining_min
+
+        hours = float(self.current_values.get("heparineTherapyHours", 0.0) or 0.0)
+        minutes = float(self.current_values.get("heparineTherapyMinutes", 0.0) or 0.0)
+        return 0.0, max(0.0, (hours * 60.0) + minutes)
+
     def recalculate_and_write_uf_rate(self) -> bool:
-        """Recalcula la tasa de UF desde uf_goal_liters y duración de terapia y la escribe en mL/min."""
+        """Recalcula la tasa de UF desde uf_goal_liters, lo removido y el tiempo restante."""
         from logic.calculos import calcular_tasa_uf_desde_objetivo
 
         gemma_state = getattr(getattr(self, "state", None), "current_gemma_state", None)
@@ -857,12 +880,18 @@ class HemodialysisHMI(QMainWindow):
             return False
 
         uf_goal = float(self.current_values.get("uf_goal_liters", 0.0) or 0.0)
-        hours = float(self.current_values.get("heparineTherapyHours", 0.0) or 0.0)
-        minutes = float(self.current_values.get("heparineTherapyMinutes", 0.0) or 0.0)
-        res = calcular_tasa_uf_desde_objetivo(uf_goal, hours, minutes)
+        removed_liters, remaining_minutes = self.get_uf_recalculation_inputs()
+        res = calcular_tasa_uf_desde_objetivo(uf_goal, removed_liters, remaining_minutes)
         if res is None:
+            self.show_warning_message("No queda tiempo de terapia para recalcular la UF.", 4000)
             return False
-        _, ml_min = res
+        rate_l_h, ml_min = res
+        if rate_l_h > 2.0:
+            if hasattr(self, "show_ack_alert"):
+                self.show_ack_alert("Flujo UF fuera de rango (máximo 2.00 L/h)")
+            else:
+                self.show_warning_message("Flujo UF fuera de rango (máximo 2.00 L/h)", 4000)
+            return False
         self.current_values["ultraFilterPumpSpeed"] = ml_min
         self._write_setpoint("ultraFilterPumpSpeed", ml_min)
         return True
