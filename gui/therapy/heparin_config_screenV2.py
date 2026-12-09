@@ -451,7 +451,7 @@ class HeparinConfigScreen(QWidget):
         # puntuales de servicio, no infusión automática de terapia.
         if not checked:
             # Mostrar modal de confirmación al desmarcar
-            dialog = FloatingConfirmDialog(self.parent_window if self.parent_window else self)
+            dialog = self._create_confirm_dialog()
             title = "Suspender infusión de heparina"
             message = (
                 "Va a deshabilitar la infusión de heparina para este tratamiento.\n"
@@ -791,6 +791,13 @@ class HeparinConfigScreen(QWidget):
         current_dosage = safe_float(self.current_values.get("heparineCurrentDosage"), 0.0)
         return syringe_volume - current_dosage, syringe_volume, current_dosage
 
+    def _create_confirm_dialog(self) -> FloatingConfirmDialog:
+        """Crea un FloatingConfirmDialog modal sobre la ventana/diálogo activo."""
+        modal_parent = self.window() if self.window() is not None else self
+        dialog = FloatingConfirmDialog(modal_parent)
+        dialog.setWindowModality(Qt.ApplicationModal)
+        return dialog
+
     def _show_bolus_message(self, message: str):
         alert_owner = self.parent_window if self.parent_window is not None else self
         if getattr(alert_owner, "_operator_dialog_open", False):
@@ -801,7 +808,7 @@ class HeparinConfigScreen(QWidget):
         try:
             if self.parent_window and hasattr(self.parent_window, "begin_operator_alert"):
                 self.parent_window.begin_operator_alert("warning")
-            dialog = FloatingConfirmDialog(alert_owner)
+            dialog = self._create_confirm_dialog()
             dialog.show_confirm(message, accept_text="Aceptar", cancel_text="Cerrar")
         finally:
             if self.parent_window and hasattr(self.parent_window, "end_operator_alert"):
@@ -863,7 +870,7 @@ class HeparinConfigScreen(QWidget):
 
         bolus_quantity = safe_float(self.current_values.get("heparineBolusQuantity"), 0.0)
 
-        dialog = FloatingConfirmDialog(self.parent_window if self.parent_window else self)
+        dialog = self._create_confirm_dialog()
         confirmed = dialog.show_confirm(
             f"¿Aplica un bolo de {bolus_quantity:.2f} ml?",
             accept_text="Aceptar",
@@ -895,7 +902,7 @@ class HeparinConfigScreen(QWidget):
                 return
             alert_owner._operator_dialog_open = True
             try:
-                dialog = FloatingConfirmDialog(alert_owner)
+                dialog = self._create_confirm_dialog()
                 dialog.btn_cancel.hide()
                 dialog.show_confirm(
                     f"Bolo de {bolus_volume:.2f} ml enviado.",
@@ -916,7 +923,7 @@ class HeparinConfigScreen(QWidget):
                     return
                 alert_owner._operator_dialog_open = True
                 try:
-                    dialog = FloatingConfirmDialog(alert_owner)
+                    dialog = self._create_confirm_dialog()
                     dialog.btn_cancel.hide()
                     dialog.show_confirm(
                         "La heparina de la jeringa se agotó.",
