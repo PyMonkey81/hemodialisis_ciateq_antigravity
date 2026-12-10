@@ -109,6 +109,12 @@ class AppShutdown:
             self.window.closeEvent(None)
 
     def closeEvent(self, event):
+        power_monitor = getattr(self.window, "power_monitor", None)
+        if power_monitor is not None and hasattr(power_monitor, "stop"):
+            try:
+                power_monitor.stop()
+            except Exception as e:
+                logger.error(f"Error deteniendo monitor de energía: {e}")
         self.window.end_dialysis_session()  # Cierra los loggers
         logger.error("[INFO] closeEvent → performing shutdown...")
         self.window.shutdown()  # shutdown ya guarda las horas

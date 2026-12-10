@@ -458,6 +458,10 @@ class MainShell:
             return
 
         logger.info("Usuario confirmó fin de terapia (ambos diálogos)")
+        return self.execute_end_therapy(show_summary=True)
+
+    def execute_end_therapy(self, show_summary: bool = True) -> bool:
+        """Ejecuta el flujo de Detener/Finalizar terapia y guarda el cierre de sesión."""
         ctrl = self.window.treatment_controller
         elapsed_before_end = ctrl.get_elapsed_seconds() if hasattr(ctrl, "get_elapsed_seconds") else 0
         success = ctrl.end_therapy()
@@ -480,7 +484,9 @@ class MainShell:
             self.window._update_therapy_time_displays()
             self.window._update_treatment_mode_label_state()
             self.window._reset_filter_fill_flags()
-            self.show_therapy_config_screen()
+            if show_summary:
+                self.show_therapy_config_screen()
+        return bool(success)
 
     def update_date_time(self):
         if hasattr(self.window, "footer_datetime_label") and self.window.footer_datetime_label is not None:

@@ -467,6 +467,12 @@ class HemodialysisHMI(QMainWindow):
         self._get_main_shell().build_screens()
         self._get_main_shell().start_shown()
 
+        from utilities.power_monitor import PowerMonitor
+        self.power_monitor = PowerMonitor(self)
+        self.power_monitor.power_outage_confirmed.connect(self._on_power_outage_confirmed)
+        self.power_monitor.pc_shutdown_requested.connect(self._on_power_shutdown_requested)
+        self.power_monitor.start()
+
     
     def _on_state_changed(self, phase: TreatmentPhase, reason: str):
         return self._get_treatment_start()._on_state_changed(phase, reason)
@@ -1223,6 +1229,37 @@ class HemodialysisHMI(QMainWindow):
     def unclean_close(self) -> SessionRecorder:
         return self._get_session_recorder()
         
+
+    def _on_power_outage_confirmed(self):
+        """Interrumpe la sesión tras 5 s en batería usando el flujo de Detener terapia."""
+        logger.warning("[POWER] Ejecutando interrupción de sesión por corte de energía.")
+        self.is_treatment_running = False
+        self._get_main_shell().execute_end_therapy(show_summary=True)
+        state = getattr(self, "state", None)
+        gemma = getattr(state, "current_gemma_state", None) if state is not None else None
+        if gemma is not None and gemma.code in ("F1", "D3", "A3", "F2", "A2"):
+            state.set_gemma_state(GemmaState.A4, reason="Corte de energía")
+        self.show_ack_alert(
+            "Corte de energía. Bombas y calentamiento detenidos. La sesión queda interrumpida."
+        )
+
+    def _on_power_shutdown_requested(self):
+        """Cierra comunicación serial/periféricos y apaga la PC tras 60 s o batería < 25 %."""
+        logger.critical("[POWER] Cerrando serial y ejecutando apagado del sistema.")
+        try:
+            self.end_dialysis_session()
+        except Exception as exc:
+            logger.error("[POWER] Error cerrando sesión de diálisis: %s", exc)
+        try:
+            self.shutdown()
+        except Exception as exc:
+            logger.error("[POWER] Error en shutdown de periféricos: %s", exc)
+        try:
+            self.unclean_close.mark_clean()
+        except Exception as exc:
+            logger.error("[POWER] Error marcando cierre limpio: %s", exc)
+        from utilities.power_monitor import PowerMonitor
+        PowerMonitor.trigger_os_shutdown()
 
     def _show_exit_confirmation(self):
         return self._get_app_shutdown()._show_exit_confirmation()
