@@ -2,7 +2,7 @@ import os
 import json
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import Mock, call
 
 import pytest
 
@@ -20,9 +20,12 @@ from core.treatment_controller import TreatmentController
 from gui.appMainHemodialysis import HemodialysisHMI
 from gui.session.active_alarms import ActiveAlarms, POWER_OUTAGE_ALARM
 from gui.session.connection_presence import ConnectionPresence
+from gui.session.hardware_state_sync import sync_state_with_hardware
+from gui.session.priming_session import PrimingSession
 from gui.session.session_recorder import SessionRecorder
 import gui.session.session_recorder as session_recorder_module
 from gui.shell.main_shell import MainShell
+from gui.therapy.dialysis_screenV2 import DialysisScreen
 from gui.therapy.therapy_config_screenV2 import TherapyConfigScreen
 from gui.therapy.treatment_start import TreatmentStart
 from utilities.power_monitor import PowerMonitor, PowerStatus
@@ -48,6 +51,7 @@ def test_outage_and_restore_follow_gemma_without_resuming(previous, qapp):
     treatment_start = Mock()
     window = SimpleNamespace(
         state=state,
+        _write_boolean_command=Mock(),
         treatment_controller=controller,
         screen_state_manager=Mock(),
         ktv_controller=Mock(),
@@ -91,6 +95,7 @@ def test_serial_disconnect_before_confirmed_outage_keeps_previous_gemma(previous
     window = SimpleNamespace(
         state=state,
         is_treatment_running=True,
+        _write_boolean_command=Mock(),
         treatment_controller=controller,
         screen_state_manager=Mock(),
         ktv_controller=Mock(),
@@ -482,6 +487,125 @@ def test_hardware_telemetry_cannot_resume_after_outage(qapp):
     assert state.current_gemma_state == GemmaState.A1
     controller.pause_therapy_timer.assert_not_called()
     window.current_process_status.setText.assert_not_called()
+
+
+def make_priming_outage_window():
+    state = AppStateManager()
+    state.set_gemma_state(GemmaState.F2)
+    window = SimpleNamespace(
+        state=state,
+        _write_boolean_command=Mock(),
+        treatment_controller=Mock(),
+        screen_state_manager=Mock(),
+        ktv_controller=Mock(),
+        KTVScreen=Mock(),
+        hardware_mapper=HardwareStateMapper(),
+        current_values={"primingProcessStatus": 2, "treatmentModeSelection": 0},
+        ignore_tags_until={},
+        alarm_system=None,
+        _last_priming_status=2,
+        _last_status_prompt=None,
+        current_process_status=Mock(),
+        register_treatment_session=Mock(),
+        _get_active_alarms=lambda: alarms,
+        _get_treatment_start=lambda: treatment_start,
+        _update_header_during_filter_fill=Mock(),
+        _update_treatment_mode_label_state=Mock(),
+        _refresh_navigation_bar=Mock(),
+        refresh_treatment_selected=Mock(),
+    )
+    alarms = Mock()
+    treatment_start = Mock()
+    return window, alarms, treatment_start
+
+
+def test_priming_outage_stops_without_session_and_ignores_stale_status(qapp):
+    window, alarms, treatment_start = make_priming_outage_window()
+    HemodialysisHMI._on_power_outage_confirmed(window)
+
+    assert window._write_boolean_command.call_args_list == [
+        call("dialyStopDialysisButt", True),
+        call("dialyStartDialysisButt", False),
+    ]
+    assert window.state.current_gemma_state == GemmaState.PZ
+    alarms.set_power_outage_alarm.assert_called_once_with(True)
+    window.treatment_controller.end_therapy.assert_not_called()
+    window.treatment_controller.stop_treatment.assert_not_called()
+    treatment_start._on_treatment_finished.assert_not_called()
+    window.register_treatment_session.assert_not_called()
+
+    HemodialysisHMI._on_power_restored(window)
+    assert window.state.current_gemma_state == GemmaState.A1
+    telemetry = TelemetryInlet(window)
+    telemetry.update_value("primingProcessStatus", 3)
+    telemetry.update_value("primingProcessStatus", 13)
+    telemetry.update_value("treatmentModeSelection", 1)
+    sync_state_with_hardware(window)
+    assert window.state.current_gemma_state == GemmaState.A1
+    assert window.state.priming_restart_blocked
+    alarms.set_power_outage_alarm.assert_called_with(False)
+    window.register_treatment_session.assert_not_called()
+
+
+@pytest.mark.parametrize("standby", [1, "1"])
+def test_priming_outage_block_clears_on_standby_even_if_unchanged(qapp, standby):
+    window, _, _ = make_priming_outage_window()
+    HemodialysisHMI._on_power_outage_confirmed(window)
+    HemodialysisHMI._on_power_restored(window)
+    telemetry = TelemetryInlet(window)
+    window.current_values["primingProcessStatus"] = standby
+    assert window.state.priming_restart_blocked
+    telemetry.update_value("primingProcessStatus", standby)
+    assert not window.state.priming_restart_blocked
+    telemetry.update_value("primingProcessStatus", 3)
+    assert window.state.current_gemma_state == GemmaState.F2
+
+
+def test_operator_can_restart_priming_with_unchanged_hardware_status(qapp, monkeypatch):
+    window, _, _ = make_priming_outage_window()
+    HemodialysisHMI._on_power_outage_confirmed(window)
+    HemodialysisHMI._on_power_restored(window)
+    window.serial_comm = SimpleNamespace(is_connected=True)
+    window.csv_logger = None
+    window.parameter_mapping = {}
+    window.show_success_message = Mock()
+    window.show_dialysis_screen = Mock()
+    monkeypatch.setattr("gui.session.priming_session.CsvLogger", Mock())
+    PrimingSession(window).start_priming()
+    assert not window.state.priming_restart_blocked
+    TelemetryInlet(window).update_value("primingProcessStatus", 2)
+    assert window.state.current_gemma_state == GemmaState.F2
+
+
+def test_priming_start_button_is_enabled_after_return_to_a1(qapp):
+    parent = QWidget()
+    parent.state = AppStateManager()
+    parent.start_priming = Mock()
+    screen = DialysisScreen(parent=parent)
+    button = screen.action_buttons["INICIO DE\nCEBADO"]
+    screen.update_state(TreatmentPhase.IDLE)
+    screen.update_gemma_state(GemmaState.PZ)
+    assert not button.isEnabled()
+    screen.update_state(TreatmentPhase.IDLE)
+    screen.update_gemma_state(GemmaState.A1)
+    assert button.isEnabled()
+    button.click()
+    parent.start_priming.assert_called_once()
+    screen.current_values["treatmentModeSelection"] = 3
+    screen.update_gemma_state(GemmaState.A1)
+    assert not button.isEnabled()
+
+
+def test_standby_during_outage_allows_priming_after_restoration(qapp):
+    window, _, _ = make_priming_outage_window()
+    HemodialysisHMI._on_power_outage_confirmed(window)
+    telemetry = TelemetryInlet(window)
+    telemetry.update_value("primingProcessStatus", 1)
+    assert not window.state.priming_restart_blocked
+    assert window.state.current_gemma_state == GemmaState.PZ
+    HemodialysisHMI._on_power_restored(window)
+    telemetry.update_value("primingProcessStatus", 3)
+    assert window.state.current_gemma_state == GemmaState.F2
 
 
 def test_interrupted_summary_keeps_manual_return_and_resets(qapp):

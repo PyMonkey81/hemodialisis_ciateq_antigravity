@@ -1253,6 +1253,10 @@ class HemodialysisHMI(QMainWindow):
         previous_phase = state.current_phase
         state.power_outage_active = True
         state.power_status_pending = False
+        if previous == GemmaState.F2:
+            state.priming_restart_blocked = True
+            self._write_boolean_command("dialyStopDialysisButt", True)
+            self._write_boolean_command("dialyStartDialysisButt", False)
         if interrupted:
             self.treatment_controller.end_therapy(interrupted=True)
             try:

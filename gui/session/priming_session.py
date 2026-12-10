@@ -1,5 +1,6 @@
 import logging
 
+from core.state_manager import GemmaState
 from utilities.csv_logger import CsvLogger
 from utilities.platform_runtime import get_runtime_data_path
 
@@ -53,6 +54,9 @@ class PrimingSession:
         try:
             self.window._write_boolean_command("dialyStartDialysisButt", True)
             self.window._write_boolean_command("dialyStopDialysisButt", False)
+            if self.window.state.priming_restart_blocked and self.window.state.current_gemma_state != GemmaState.PZ:
+                self.window.state.priming_restart_blocked = False
+                self.window._last_priming_status = None
 
             logger.info("Comandos de cebado enviados: Start=True, Stop=False")
         except Exception as e:

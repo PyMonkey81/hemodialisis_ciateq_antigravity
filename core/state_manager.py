@@ -111,6 +111,7 @@ class AppStateManager(QObject):
         self.current_phase: TreatmentPhase = TreatmentPhase.IDLE
         self.power_outage_active = False
         self.power_status_pending = False
+        self.priming_restart_blocked = False
         self.previous_gemma_before_pz: Optional[GemmaState] = None
         self.therapy_start_time: Optional[datetime] = None
         self.last_state_change = datetime.now()
@@ -133,6 +134,10 @@ class AppStateManager(QObject):
     ) -> bool:
         """Cambia el estado GEMMA de forma segura y sincroniza TreatmentPhase."""
         derived_phase = phase_override or GEMMA_TO_PHASE.get(new_gemma, TreatmentPhase.IDLE)
+
+        if self.priming_restart_blocked and self.current_gemma_state == GemmaState.A1 and new_gemma == GemmaState.F2:
+            logger.warning("[GEMMA] Cebado anterior al corte ignorado hasta espera o nuevo inicio.")
+            return False
 
         if (
             (self.power_outage_active or self.power_status_pending)

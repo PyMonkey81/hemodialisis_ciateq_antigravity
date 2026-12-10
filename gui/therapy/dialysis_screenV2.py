@@ -1757,6 +1757,10 @@ class DialysisScreen(QWidget):
         elif code == "D3":
             self.set_priming_buttons_state(False, False)
             self.set_start_stop_buttons_state(False, True, True)
+        elif code == "A1":
+            can_prime = int(self.current_values.get("treatmentModeSelection", 0) or 0) != 3
+            self.set_priming_buttons_state(can_prime, False)
+            self.set_start_stop_buttons_state(False, False, False)
         else:
             self.set_priming_buttons_state(False, False)
             self.set_start_stop_buttons_state(False, False, False)

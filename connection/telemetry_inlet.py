@@ -105,9 +105,14 @@ class TelemetryInlet:
             else:
                 self.window.dialyTempIFProcessData_avg = value
 
+        if tag == "primingProcessStatus" and safe_int(value, -1) == 1:
+            self.window.state.priming_restart_blocked = False
+
         # Evita trabajo redundante cuando el valor entrante no cambia.
         previous_value = self.window.current_values.get(tag)
-        if previous_value == value:
+        if previous_value == value and not (
+            tag == "primingProcessStatus" and self.window._last_priming_status != value
+        ):
             return
 
         # 2. Actualizar el valor centralizado (Ya convertido de manera segura)
@@ -131,20 +136,21 @@ class TelemetryInlet:
                 if hasattr(self.window, "hardware_mapper") and self.window.hardware_mapper is not None:
                     if hasattr(self.window.hardware_mapper, "get_gemma_state") and hasattr(self.window.state, "set_gemma_state"):
                         new_gemma, new_phase, display_text = self.window.hardware_mapper.get_gemma_state(status_code, treatment_mode)
-                        if hasattr(self.window, "current_process_status") and self.window.current_process_status is not None:
-                            self.window.current_process_status.setText(display_text)
                         if (
                             hasattr(self.window, "state")
                             and self.window.state is not None
                             and (new_gemma != self.window.state.current_gemma_state or new_phase != self.window.state.current_phase)
                         ):
-                            self.window.state.set_gemma_state(
+                            if not self.window.state.set_gemma_state(
                                 new_gemma,
                                 reason=f"Hardware → {display_text}",
                                 substate=display_text,
                                 phase_override=new_phase,
-                            )
+                            ):
+                                return
                             self.window._refresh_navigation_bar()
+                        if hasattr(self.window, "current_process_status") and self.window.current_process_status is not None:
+                            self.window.current_process_status.setText(display_text)
                     else:
                         new_phase = self.window.hardware_mapper.get_phase(status_code, treatment_mode)
                         display_text = self.window.hardware_mapper.get_display_text(status_code, treatment_mode)
