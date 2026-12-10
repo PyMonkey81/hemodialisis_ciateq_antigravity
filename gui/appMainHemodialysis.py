@@ -756,6 +756,9 @@ class HemodialysisHMI(QMainWindow):
     def set_uf_goal(self, goal: float, show_message: bool = False) -> bool:
         return self._get_profile_coordinator().set_uf_goal(goal, show_message)
 
+    def prepare_uf_manual_rate(self, rate: float, show_message: bool = False) -> bool:
+        return self._get_profile_coordinator().prepare_uf_manual_rate(rate, show_message)
+
     def set_uf_profile(self, profile: UFProfile, show_message: bool = False) -> bool:
         return self._get_profile_coordinator().set_uf_profile(profile, show_message)
 
@@ -885,7 +888,11 @@ class HemodialysisHMI(QMainWindow):
 
     def recalculate_and_write_uf_rate(self) -> bool:
         """Recalcula la tasa de UF desde uf_goal_liters, lo removido y el tiempo restante."""
-        from logic.calculos import calcular_tasa_uf_desde_objetivo
+        from logic.calculos import (
+            UF_MAX_LITROS_POR_HORA,
+            UF_MAX_ML_POR_MINUTO,
+            calcular_tasa_uf_desde_objetivo,
+        )
 
         if self.is_uf_profile_active():
             return True
@@ -901,14 +908,14 @@ class HemodialysisHMI(QMainWindow):
             self.show_warning_message("No queda tiempo de terapia para recalcular la UF.", 4000)
             return False
         rate_l_h, ml_min = res
-        if rate_l_h > 2.0:
+        if max(0.0, uf_goal - removed_liters) / (remaining_minutes / 60.0) > UF_MAX_LITROS_POR_HORA:
             if hasattr(self, "show_ack_alert"):
-                self.show_ack_alert("Flujo UF fuera de rango (máximo 2.00 L/h)")
+                self.show_ack_alert("Flujo UF fuera de rango (máximo 4.00 L/h)")
             else:
-                self.show_warning_message("Flujo UF fuera de rango (máximo 2.00 L/h)", 4000)
+                self.show_warning_message("Flujo UF fuera de rango (máximo 4.00 L/h)", 4000)
             return False
         self.current_values["ultraFilterPumpSpeed"] = rate_l_h
-        self._write_setpoint("ultraFilterPumpSpeed", ml_min)
+        self._write_setpoint("ultraFilterPumpSpeed", min(ml_min, UF_MAX_ML_POR_MINUTO))
         return True
 
     def _get_telemetry_inlet(self) -> TelemetryInlet:
@@ -1263,6 +1270,10 @@ class HemodialysisHMI(QMainWindow):
             state.priming_restart_blocked = True
             self._write_boolean_command("dialyStopDialysisButt", True)
             self._write_boolean_command("dialyStartDialysisButt", False)
+            try:
+                PrimingSession(self).close_priming_log()
+            except Exception:
+                logger.exception("[POWER] No se pudo cerrar el CSV de cebado.")
         if interrupted:
             self.treatment_controller.end_therapy(interrupted=True)
             try:
@@ -1288,6 +1299,7 @@ class HemodialysisHMI(QMainWindow):
         state = self.state
         if not state.power_outage_active:
             return
+        was_priming = state.current_gemma_state == GemmaState.PZ and state.previous_gemma_before_pz == GemmaState.F2
         state.power_outage_active = False
         if state.current_gemma_state == GemmaState.PZ and not state.set_gemma_state(
             GemmaState.A1, reason="Red eléctrica restablecida"
@@ -1295,6 +1307,8 @@ class HemodialysisHMI(QMainWindow):
             state.power_outage_active = True
             logger.error("[POWER] No se pudo salir de PZ al restablecerse la red.")
             return
+        if was_priming and self.current_process_status is not None:
+            self.current_process_status.setText("ESPERA")
         self.screen_state_manager.update_all_screens(state.current_phase)
         self._get_active_alarms().set_power_outage_alarm(False)
 

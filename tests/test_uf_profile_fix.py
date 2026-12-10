@@ -332,9 +332,11 @@ def test_uf_screen_keeps_goal_and_rescales_with_pulse_volume(monkeypatch):
     parent._write_setpoint = Mock()
     parent.show_ack_alert = Mock()
     parent.show_warning_message = Mock()
+    parent.show_info_message = Mock()
     coordinator = ProfileCoordinator(parent)
     parent.is_uf_profile_active = coordinator.is_uf_profile_active
     parent.set_uf_goal = coordinator.set_uf_goal
+    parent.prepare_uf_manual_rate = coordinator.prepare_uf_manual_rate
     monkeypatch.setattr("gui.therapy.profile_coordinator.save_uf_profile", lambda profile: True)
     screen = DialysisScreen(parent, values_dict=parent.current_values)
     parent.dialysis_screen = screen
@@ -367,18 +369,136 @@ def test_uf_screen_keeps_goal_and_rescales_with_pulse_volume(monkeypatch):
     screen._open_uf_goal_numpad()
     assert parent.current_values["uf_goal_liters"] == 4.0
     parent.show_ack_alert.assert_called()
-    elapsed[0] = 90
+    before_writes = parent._write_setpoint.call_count
     Numpad.value = 1.5
+    screen._open_uf_rate_numpad()
+    assert coordinator.is_uf_profile_active()
+    assert parent.current_values["uf_goal_liters"] == 4.0
+    assert parent._write_setpoint.call_count == before_writes
+    elapsed[0] = 90
+    monkeypatch.setattr("gui.therapy.profile_coordinator.save_uf_profile", lambda profile: False)
+    screen._open_uf_rate_numpad()
+    assert coordinator.is_uf_profile_active()
+    assert parent.current_values["uf_goal_liters"] == 4.0
+    assert parent._write_setpoint.call_count == before_writes
+    monkeypatch.setattr("gui.therapy.profile_coordinator.save_uf_profile", lambda profile: True)
     screen._open_uf_rate_numpad()
     assert parent.current_values["uf_goal_liters"] == 3.25
     assert screen.uf_goal_val.text() == "3.25"
-    assert screen.uf_rate_val.text() == "2.14 L/hora"
-    assert coordinator.disable_uf_profile()
+    assert screen.uf_rate_val.text() == "1.50 L/hora"
+    assert parent.current_values["ultraFilterPumpSpeed"] == 1.5
+    assert not coordinator.is_uf_profile_active()
+    assert parent._write_setpoint.call_args == call("ultraFilterPumpSpeed", 25.0)
+    assert parent._write_setpoint.call_count == before_writes + 1
     Numpad.value = 1.0
     screen._open_uf_rate_numpad()
     assert parent.current_values["uf_goal_liters"] == 2.5
     assert parent.current_values["ultraFilterPumpSpeed"] == 1.0
     assert parent._write_setpoint.call_args == call("ultraFilterPumpSpeed", 16.7)
+    assert app is not None
+
+
+@pytest.mark.parametrize("kind", ["goal", "rate"])
+@pytest.mark.parametrize("value, accepted", [(3.5, True), (4.0, True), (4.001, False)])
+def test_manual_uf_screen_enforces_four_liters_per_hour(monkeypatch, kind, value, accepted):
+    from PySide6.QtWidgets import QApplication, QWidget
+    from gui.therapy.dialysis_screenV2 import DialysisScreen
+
+    app = QApplication.instance() or QApplication([])
+    parent = QWidget()
+    parent.current_values = {"uf_goal_liters": 1.0, "ultraFilterPumpSpeed": 1.0}
+    parent.get_uf_recalculation_inputs = lambda: (0.0, 60.0)
+    parent.show_ack_alert = Mock()
+    screen = DialysisScreen(parent, values_dict=parent.current_values)
+    written = Mock()
+    screen.request_setpoint_change.connect(written)
+    dialog = Mock()
+    dialog.exec.return_value = True
+    dialog.get_value.return_value = value
+    monkeypatch.setattr("gui.therapy.dialysis_screenV2.NumpadDialog", lambda *a, **k: dialog)
+
+    if kind == "goal":
+        screen._open_uf_goal_numpad()
+    else:
+        screen._open_uf_rate_numpad()
+    if accepted:
+        assert parent.current_values["ultraFilterPumpSpeed"] == pytest.approx(value)
+        assert written.call_args.args[1] <= UF_MAX_ML_POR_MINUTO
+    else:
+        assert parent.current_values["uf_goal_liters"] == 1.0
+        assert parent.current_values["ultraFilterPumpSpeed"] == 1.0
+        written.assert_not_called()
+        assert "4.00" in parent.show_ack_alert.call_args.args[0]
+    assert app is not None
+
+
+@pytest.mark.parametrize("goal, accepted", [(3.5, True), (4.0, True), (4.001, False)])
+def test_recalculate_manual_uf_enforces_four_liters(goal, accepted):
+    from gui.appMainHemodialysis import HemodialysisHMI
+
+    window = SimpleNamespace(
+        state=SimpleNamespace(current_gemma_state=None),
+        is_uf_profile_active=lambda: False,
+        current_values={"uf_goal_liters": goal, "ultraFilterPumpSpeed": 1.0},
+        get_uf_recalculation_inputs=lambda: (0.0, 60.0),
+        _write_setpoint=Mock(),
+        show_ack_alert=Mock(),
+    )
+    assert HemodialysisHMI.recalculate_and_write_uf_rate(window) is accepted
+    if accepted:
+        assert window.current_values["ultraFilterPumpSpeed"] == pytest.approx(goal)
+        assert window._write_setpoint.call_args.args[1] <= UF_MAX_ML_POR_MINUTO
+    else:
+        assert window.current_values["ultraFilterPumpSpeed"] == 1.0
+        window._write_setpoint.assert_not_called()
+        assert "4.00" in window.show_ack_alert.call_args.args[0]
+
+
+def test_therapy_config_manual_rate_disables_profile_and_honors_lock(monkeypatch):
+    from PySide6.QtWidgets import QApplication, QWidget
+    from gui.therapy.therapy_config_screenV2 import TherapyConfigScreen
+
+    app = QApplication.instance() or QApplication([])
+    parent = QWidget()
+    elapsed = [90.0]
+    parent.state = SimpleNamespace(current_phase=TreatmentPhase.RUNNING)
+    parent.current_values = {"uf_goal_liters": 3.25, "ultraFilterPumpSpeed": 1.0}
+    parent.treatment_controller = SimpleNamespace(get_elapsed_seconds=lambda: elapsed[0] * 60)
+    parent.get_therapy_duration_minutes = lambda: 180
+    parent.get_remaining_therapy_minutes = lambda: 180 - elapsed[0]
+    parent.get_uf_recalculation_inputs = lambda: (1.0, 180 - elapsed[0])
+    parent.uf_profile = UFProfile()
+    parent._write_setpoint = Mock()
+    parent.show_ack_alert = Mock()
+    parent.show_warning_message = Mock()
+    parent.show_info_message = Mock()
+    screen = TherapyConfigScreen(parent=parent, values_dict=parent.current_values)
+    parent.therapy_config_screen = screen
+    coordinator = ProfileCoordinator(parent)
+    parent.prepare_uf_manual_rate = coordinator.prepare_uf_manual_rate
+    monkeypatch.setattr("gui.therapy.profile_coordinator.save_uf_profile", lambda profile: True)
+    assert coordinator.set_uf_profile(UFProfile(
+        enabled=True, profile_type=ProfileType.LINEAR, start_uf=1.0, end_uf=1.0
+    ))
+    written = Mock()
+    screen.request_setpoint_change.connect(written)
+    dialog = Mock()
+    dialog.exec.return_value = True
+    dialog.get_value.return_value = "1.5"
+    monkeypatch.setattr("gui.therapy.therapy_config_screenV2.NumpadDialog", lambda *a, **k: dialog)
+
+    elapsed[0] = 121
+    screen._handle_uf_flow_input()
+    assert coordinator.is_uf_profile_active()
+    assert parent.current_values["uf_goal_liters"] == 3.25
+    written.assert_not_called()
+
+    elapsed[0] = 90
+    screen._handle_uf_flow_input()
+    assert not coordinator.is_uf_profile_active()
+    assert parent.current_values["uf_goal_liters"] == 3.25
+    assert parent.current_values["ultraFilterPumpSpeed"] == 1.5
+    written.assert_called_once_with("ultraFilterPumpSpeed", 25.0)
     assert app is not None
 
 

@@ -16,6 +16,7 @@ from gui.components.ui_components import LabeledParameterWidget, LabeledTimeInpu
 from gui.theme_manager import ThemeManager
 from core.state_manager import GemmaState, TreatmentPhase
 from utilities.platform_runtime import safe_float, safe_int
+from logic.calculos import UF_MAX_LITROS_POR_HORA, UF_MAX_ML_POR_MINUTO
 import logging
 
 logger = logging.getLogger(__name__)
@@ -1394,8 +1395,8 @@ class DialysisScreen(QWidget):
                     self._show_uf_warning("No queda tiempo de terapia para recalcular la UF.")
                     return
                 rate_l_h, ml_min = res
-                if rate_l_h > 2.0:
-                    self._show_uf_warning("Flujo UF fuera de rango (máximo 2.00 L/h)")
+                if max(0.0, goal_l - removed_liters) / (remaining_minutes / 60.0) > UF_MAX_LITROS_POR_HORA:
+                    self._show_uf_warning("Flujo UF fuera de rango (máximo 4.00 L/h)")
                     return
                 if self.parent_window and hasattr(self.parent_window, "set_uf_goal"):
                     if not self.parent_window.set_uf_goal(goal_l, show_message=True):
@@ -1405,7 +1406,7 @@ class DialysisScreen(QWidget):
                 self.uf_goal_val.setText(f"{goal_l:.2f}")
                 self.current_values["ultraFilterPumpSpeed"] = rate_l_h
                 self.uf_rate_val.setText(f"{rate_l_h:.2f} L/hora")
-                self.request_setpoint_change.emit("ultraFilterPumpSpeed", ml_min)
+                self.request_setpoint_change.emit("ultraFilterPumpSpeed", min(ml_min, UF_MAX_ML_POR_MINUTO))
 
     def _open_uf_rate_numpad(self):
         current_l_h = safe_float(self.current_values.get("ultraFilterPumpSpeed", 0.0), 0.0)
@@ -1414,8 +1415,8 @@ class DialysisScreen(QWidget):
             new_value = dialog.get_value()
             if new_value is not None:
                 val_l_h = float(new_value)
-                if val_l_h > 2.0:
-                    self._show_uf_warning("Flujo UF fuera de rango (máximo 2.00 L/h)")
+                if val_l_h > UF_MAX_LITROS_POR_HORA:
+                    self._show_uf_warning("Flujo UF fuera de rango (máximo 4.00 L/h)")
                     return
                 val_l_h = max(0.0, val_l_h)
                 removed_liters, remaining_minutes = self._get_uf_recalculation_inputs()
@@ -1424,12 +1425,12 @@ class DialysisScreen(QWidget):
                     return
                 hours_left = remaining_minutes / 60.0
                 new_goal = round(removed_liters + (val_l_h * hours_left), 2)
-                if self.parent_window and hasattr(self.parent_window, "set_uf_goal"):
-                    if not self.parent_window.set_uf_goal(new_goal, show_message=True):
+                if self.parent_window and hasattr(self.parent_window, "prepare_uf_manual_rate"):
+                    if not self.parent_window.prepare_uf_manual_rate(val_l_h, show_message=True):
                         return
-                    if self.parent_window.is_uf_profile_active():
-                        self.uf_goal_val.setText(f"{new_goal:.2f}")
-                        self.uf_rate_val.setText(f"{self.current_values['ultraFilterPumpSpeed']:.2f} L/hora")
+                    new_goal = self.current_values["uf_goal_liters"]
+                elif self.parent_window and hasattr(self.parent_window, "set_uf_goal"):
+                    if not self.parent_window.set_uf_goal(new_goal, show_message=True):
                         return
                 else:
                     self.current_values["uf_goal_liters"] = new_goal
@@ -1437,7 +1438,7 @@ class DialysisScreen(QWidget):
                 self.uf_goal_val.setText(f"{new_goal:.2f}")
                 self.current_values["ultraFilterPumpSpeed"] = val_l_h
                 self.uf_rate_val.setText(f"{val_l_h:.2f} L/hora")
-                self.request_setpoint_change.emit("ultraFilterPumpSpeed", ml_min)
+                self.request_setpoint_change.emit("ultraFilterPumpSpeed", min(ml_min, UF_MAX_ML_POR_MINUTO))
 
     def _open_dialysate_flow_numpad(self):
         raw_timing = safe_float(self.current_values.get("balanceChamberSetTiming", 0.0), 0.0)

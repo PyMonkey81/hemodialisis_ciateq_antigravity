@@ -9,8 +9,14 @@ from PySide6.QtWidgets import (
 from PySide6.QtCore import Qt, Signal, QDateTime, QEvent
 
 from gui.components.ui_components import ClickableLineEdit
+from gui.components.numpad_modal import NumpadDialog
 from gui.theme_manager import ThemeManager
-from logic.calculos import convertir_ciclos_a_flujo
+from logic.calculos import (
+    UF_MAX_LITROS_POR_HORA,
+    UF_MAX_ML_POR_MINUTO,
+    convertir_ciclos_a_flujo,
+    convertir_litros_h_a_ml_min,
+)
 from logic.uf_volume import litros_removidos
 from core.state_manager import TreatmentPhase
 from utilities.platform_runtime import safe_float, safe_int
@@ -713,19 +719,21 @@ class TherapyConfigScreen(QWidget):
                     # 2. Convertir a float una sola vez y validar
                     val_float = float(new_value_str)
 
-                    # 2b. Rango de edición: 0.00 - 2.00 L/h. Fuera de rango: no escribir.
-                    if val_float > 2.0:
+                    if val_float > UF_MAX_LITROS_POR_HORA:
                         if self.parent_window:
                             if hasattr(self.parent_window, "show_ack_alert"):
-                                self.parent_window.show_ack_alert("Flujo UF fuera de rango (máximo 2.00 L/h)")
+                                self.parent_window.show_ack_alert("Flujo UF fuera de rango (máximo 4.00 L/h)")
                             elif hasattr(self.parent_window, "show_warning_message"):
                                 self.parent_window.show_warning_message(
-                                    "Flujo UF fuera de rango (máximo 2.00 L/h)", 4000
+                                    "Flujo UF fuera de rango (máximo 4.00 L/h)", 4000
                                 )
                         return
                     val_float = max(0.0, val_float)
 
-                    if self.parent_window and hasattr(self.parent_window, "set_uf_goal"):
+                    if self.parent_window and hasattr(self.parent_window, "prepare_uf_manual_rate"):
+                        if not self.parent_window.prepare_uf_manual_rate(val_float, show_message=True):
+                            return
+                    elif self.parent_window and hasattr(self.parent_window, "set_uf_goal"):
                         removed, remaining = self.parent_window.get_uf_recalculation_inputs()
                         if remaining <= 0:
                             self.parent_window.show_ack_alert("No queda tiempo de terapia para recalcular la UF.")
@@ -733,15 +741,13 @@ class TherapyConfigScreen(QWidget):
                         goal = round(removed + val_float * remaining / 60.0, 2)
                         if not self.parent_window.set_uf_goal(goal, show_message=True):
                             return
-                        if self.parent_window.is_uf_profile_active():
-                            return
 
                     # 3. Actualizar la interfaz inmediatamente
-                    if hasattr(self.lbl_input_UF, 'setText'):
+                    if hasattr(self, "lbl_input_UF") and hasattr(self.lbl_input_UF, 'setText'):
                         self.lbl_input_UF.setText(f"{val_float:.2f}")
 
                     # 4. Realizar el cálculo matemático con el número, NO con el texto
-                    ml_min = convertir_litros_h_a_ml_min(val_float)
+                    ml_min = min(convertir_litros_h_a_ml_min(val_float), UF_MAX_ML_POR_MINUTO)
 
                     # 6. Enviar al controlador
                     self.current_values["ultraFilterPumpSpeed"] = val_float

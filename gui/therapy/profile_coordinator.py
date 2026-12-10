@@ -4,7 +4,7 @@ from dataclasses import replace
 from PySide6.QtCore import QDateTime
 
 from core.state_manager import TreatmentPhase
-from logic.calculos import UF_MAX_ML_POR_MINUTO, convertir_litros_h_a_ml_min
+from logic.calculos import UF_MAX_LITROS_POR_HORA, UF_MAX_ML_POR_MINUTO, convertir_litros_h_a_ml_min
 from logic.conductivity_profile import (
     ConductivityProfile,
     ProfileType,
@@ -356,6 +356,27 @@ class ProfileCoordinator:
         start = existing.start_min if existing is not None else elapsed
         duration = elapsed + remaining - start
         return scale_uf_profile(profile, start, duration, elapsed, max(0.0, float(goal) - removed))
+
+    def prepare_uf_manual_rate(self, rate: float, show_message: bool = False) -> bool:
+        rate = float(rate)
+        if not math.isfinite(rate) or not 0.0 <= rate <= UF_MAX_LITROS_POR_HORA:
+            if show_message:
+                self.window.show_ack_alert("Flujo UF fuera de rango (máximo 4.00 L/h)")
+            return False
+        can_change, msg = self.can_configure_uf_profile()
+        if not can_change:
+            if show_message:
+                self.window.show_ack_alert(msg)
+            return False
+        removed, remaining = self.window.get_uf_recalculation_inputs()
+        if remaining <= 0:
+            if show_message:
+                self.window.show_ack_alert("No queda tiempo de terapia para recalcular la UF.")
+            return False
+        if self.is_uf_profile_active() and not self.disable_uf_profile(show_message=show_message):
+            return False
+        self.window.current_values["uf_goal_liters"] = round(removed + rate * remaining / 60.0, 2)
+        return True
 
     def set_uf_goal(self, goal: float, show_message: bool = False) -> bool:
         current = float(self.window.current_values.get("uf_goal_liters", 0.0) or 0.0)

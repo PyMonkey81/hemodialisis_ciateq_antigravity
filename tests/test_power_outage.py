@@ -51,6 +51,8 @@ def test_outage_and_restore_follow_gemma_without_resuming(previous, qapp):
     treatment_start = Mock()
     window = SimpleNamespace(
         state=state,
+        csv_logger=Mock(),
+        current_process_status=Mock(),
         _write_boolean_command=Mock(),
         treatment_controller=controller,
         screen_state_manager=Mock(),
@@ -63,6 +65,7 @@ def test_outage_and_restore_follow_gemma_without_resuming(previous, qapp):
         _reset_filter_fill_flags=Mock(),
     )
     state.treatment_finished.connect(lambda: TreatmentStart(window)._on_treatment_finished())
+    csv_logger = window.csv_logger
 
     HemodialysisHMI._on_power_outage_confirmed(window)
 
@@ -83,6 +86,13 @@ def test_outage_and_restore_follow_gemma_without_resuming(previous, qapp):
     assert not state.set_gemma_state(GemmaState.F1, "No reanudar")
     alarms.set_power_outage_alarm.assert_called_with(False)
     controller.start_treatment.assert_not_called()
+    if previous == GemmaState.F2:
+        csv_logger.close.assert_called_once_with()
+        assert window.csv_logger is None
+        window.current_process_status.setText.assert_called_once_with("ESPERA")
+    else:
+        csv_logger.close.assert_not_called()
+        window.current_process_status.setText.assert_not_called()
 
 
 @pytest.mark.parametrize("previous", [GemmaState.F1, GemmaState.D3, GemmaState.A3, GemmaState.F2])
@@ -94,6 +104,7 @@ def test_serial_disconnect_before_confirmed_outage_keeps_previous_gemma(previous
     treatment_start = Mock()
     window = SimpleNamespace(
         state=state,
+        csv_logger=None,
         is_treatment_running=True,
         _write_boolean_command=Mock(),
         treatment_controller=controller,
@@ -494,6 +505,7 @@ def make_priming_outage_window():
     state.set_gemma_state(GemmaState.F2)
     window = SimpleNamespace(
         state=state,
+        csv_logger=Mock(),
         _write_boolean_command=Mock(),
         treatment_controller=Mock(),
         screen_state_manager=Mock(),
@@ -505,7 +517,7 @@ def make_priming_outage_window():
         alarm_system=None,
         _last_priming_status=2,
         _last_status_prompt=None,
-        current_process_status=Mock(),
+        current_process_status=QLabel("LLENADO DE TANQUE"),
         register_treatment_session=Mock(),
         _get_active_alarms=lambda: alarms,
         _get_treatment_start=lambda: treatment_start,
@@ -521,7 +533,10 @@ def make_priming_outage_window():
 
 def test_priming_outage_stops_without_session_and_ignores_stale_status(qapp):
     window, alarms, treatment_start = make_priming_outage_window()
+    csv_logger = window.csv_logger
     HemodialysisHMI._on_power_outage_confirmed(window)
+    csv_logger.close.assert_called_once_with()
+    assert window.csv_logger is None
 
     assert window._write_boolean_command.call_args_list == [
         call("dialyStopDialysisButt", True),
@@ -536,12 +551,16 @@ def test_priming_outage_stops_without_session_and_ignores_stale_status(qapp):
 
     HemodialysisHMI._on_power_restored(window)
     assert window.state.current_gemma_state == GemmaState.A1
+    assert window.current_process_status.text() == "ESPERA"
     telemetry = TelemetryInlet(window)
     telemetry.update_value("primingProcessStatus", 3)
+    assert window.current_process_status.text() == "ESPERA"
     telemetry.update_value("primingProcessStatus", 13)
+    assert window.current_process_status.text() == "ESPERA"
     telemetry.update_value("treatmentModeSelection", 1)
     sync_state_with_hardware(window)
     assert window.state.current_gemma_state == GemmaState.A1
+    assert window.current_process_status.text() == "ESPERA"
     assert window.state.priming_restart_blocked
     alarms.set_power_outage_alarm.assert_called_with(False)
     window.register_treatment_session.assert_not_called()
@@ -604,6 +623,7 @@ def test_standby_during_outage_allows_priming_after_restoration(qapp):
     assert not window.state.priming_restart_blocked
     assert window.state.current_gemma_state == GemmaState.PZ
     HemodialysisHMI._on_power_restored(window)
+    assert window.current_process_status.text() == "ESPERA"
     telemetry.update_value("primingProcessStatus", 3)
     assert window.state.current_gemma_state == GemmaState.F2
 

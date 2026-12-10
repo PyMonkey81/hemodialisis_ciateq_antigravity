@@ -80,7 +80,9 @@ class PrimingSession:
                 "Cebado detenido, pero hubo problema al enviar comandos al controlador."
             )
 
-        # Cerrar logger de cebado al detener
+        self.close_priming_log()
+
+    def close_priming_log(self):
         if self.window.csv_logger:
             self.window.csv_logger.close()
             self.window.csv_logger = None
