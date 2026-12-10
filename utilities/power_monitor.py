@@ -33,6 +33,9 @@ _IOCTL_BATTERY_QUERY_TAG = 0x00294040
 _IOCTL_BATTERY_QUERY_INFORMATION = 0x00294044
 _IOCTL_BATTERY_QUERY_STATUS = 0x0029404C
 
+_SPDRP_HARDWAREID = 1
+_APC_HARDWARE_ID_TOKEN = "VID_051D"
+
 
 @dataclass(frozen=True)
 class PowerStatus:
@@ -58,6 +61,15 @@ class _SP_DEVICE_INTERFACE_DATA(ctypes.Structure):
         ("cbSize", ctypes.c_uint32),
         ("InterfaceClassGuid", _GUID),
         ("Flags", ctypes.c_uint32),
+        ("Reserved", ctypes.c_size_t),
+    ]
+
+
+class _SP_DEVINFO_DATA(ctypes.Structure):
+    _fields_ = [
+        ("cbSize", ctypes.c_uint32),
+        ("ClassGuid", _GUID),
+        ("DevInst", ctypes.c_uint32),
         ("Reserved", ctypes.c_size_t),
     ]
 
@@ -136,6 +148,15 @@ def _read_windows_power_status() -> PowerStatus:
         ctypes.POINTER(ctypes.c_uint32),
         ctypes.c_void_p,
     ]
+    setupapi.SetupDiGetDeviceRegistryPropertyW.argtypes = [
+        ctypes.c_void_p,
+        ctypes.POINTER(_SP_DEVINFO_DATA),
+        ctypes.c_uint32,
+        ctypes.POINTER(ctypes.c_uint32),
+        ctypes.c_void_p,
+        ctypes.c_uint32,
+        ctypes.POINTER(ctypes.c_uint32),
+    ]
     kernel32.CreateFileW.restype = ctypes.c_void_p
     kernel32.CreateFileW.argtypes = [
         ctypes.c_wchar_p,
@@ -198,17 +219,35 @@ def _read_windows_power_status() -> PowerStatus:
 
             buf = ctypes.create_string_buffer(req_size.value)
             ctypes.cast(buf, ctypes.POINTER(ctypes.c_uint32))[0] = detail_cb_size
+            dev_info = _SP_DEVINFO_DATA()
+            dev_info.cbSize = ctypes.sizeof(_SP_DEVINFO_DATA)
             if not setupapi.SetupDiGetDeviceInterfaceDetailW(
                 hdev,
                 ctypes.byref(if_data),
                 buf,
                 req_size.value,
                 ctypes.byref(req_size),
-                None,
+                ctypes.byref(dev_info),
             ):
                 continue
 
             dev_path = ctypes.wstring_at(ctypes.addressof(buf) + 4)
+            hw_buf = ctypes.create_unicode_buffer(512)
+            hw_req = ctypes.c_uint32(0)
+            hw_id = ""
+            if setupapi.SetupDiGetDeviceRegistryPropertyW(
+                hdev,
+                ctypes.byref(dev_info),
+                _SPDRP_HARDWAREID,
+                None,
+                hw_buf,
+                ctypes.sizeof(hw_buf),
+                ctypes.byref(hw_req),
+            ):
+                hw_id = hw_buf.value
+
+            if _APC_HARDWARE_ID_TOKEN not in hw_id.upper() and _APC_HARDWARE_ID_TOKEN not in dev_path.upper():
+                continue
             handle = kernel32.CreateFileW(
                 dev_path,
                 _GENERIC_READ | _GENERIC_WRITE,
