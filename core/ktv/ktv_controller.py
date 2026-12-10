@@ -127,6 +127,11 @@ class KtvController(QObject): # KtvController ahora hereda de QObject
             self.schedule_info_updated.emit("Medición en curso...") # Indicar a la UI que hay una medición activa
             return
 
+        bioz_ok, bioz_reason = self._is_bioz_available()
+        if not bioz_ok:
+            self.schedule_info_updated.emit(bioz_reason)
+            return
+
         elapsed_seconds = self._get_elapsed_therapy_seconds()
 
         # Calcular la próxima medición solo cuando no exista programación activa.
@@ -201,6 +206,14 @@ class KtvController(QObject): # KtvController ahora hereda de QObject
             self.schedule_info_updated.emit(f"en {remaining_min} minutos")
 
 
+    def _is_bioz_available(self) -> tuple[bool, str]:
+        """Verifica habilitación y conexión real del controlador BioZ/Urea."""
+        if not self._bioz_urea_controller or not self._bioz_urea_controller.is_enabled():
+            return False, "Sensor BioZ deshabilitado"
+        if hasattr(self._bioz_urea_controller, "is_connected") and not self._bioz_urea_controller.is_connected():
+            return False, "Sensor BioZ sin conexión"
+        return True, ""
+
     def start_manual_measurement(self, is_automatic: bool = False) -> None:
         """Arranca la secuencia de medición Kt/V, con validaciones iniciales."""
         if not self.is_therapy_running():
@@ -211,9 +224,18 @@ class KtvController(QObject): # KtvController ahora hereda de QObject
             self._notify_user("Ya hay una medición de Kt/V en curso.", "warning", 3000)
             return
 
-        if not self._bioz_urea_controller or not self._bioz_urea_controller.is_enabled(): # Asumiendo .is_enabled()
-            self._notify_user("Controlador de Bioimpedancia/Urea no disponible o deshabilitado.", "error", 5000)
-            logger.warning("Intento de iniciar Kt/V sin controlador BioZ/Urea disponible.")
+        bioz_ok, bioz_reason = self._is_bioz_available()
+        if not bioz_ok:
+            if is_automatic:
+                self._next_automatic_measurement_time_s = float('inf')
+                self.schedule_info_updated.emit(bioz_reason)
+            else:
+                self._notify_user("Controlador de Bioimpedancia/Urea no disponible o deshabilitado.", "error", 5000)
+            logger.warning("Intento de iniciar Kt/V sin controlador BioZ/Urea disponible (%s).", bioz_reason)
+            return
+
+
+
             return
         
         # Configurar la bandera para que el grafcet sepa si es auto o manual

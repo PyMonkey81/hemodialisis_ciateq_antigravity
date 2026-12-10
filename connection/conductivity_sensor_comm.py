@@ -76,6 +76,7 @@ from typing import Optional
 
 from PySide6.QtCore import QObject, Signal
 from utilities.platform_runtime import sanitize_port_for_platform
+from utilities.device_diagnostics import find_matching_port, get_port_usb_identity
 
 
 
@@ -198,6 +199,7 @@ class PatternConductivity(QObject):
                 write_timeout=0.5
             )
             time.sleep(1.5) # Dar tiempo al sensor para estabilizarse
+            self._last_usb_identity = get_port_usb_identity(port_name) or getattr(self, "_last_usb_identity", None)
             logger.info(f"[COND. PATRÓN] Conectado exitosamente en puerto ESPECÍFICO: {port_name}")
             self.last_successful_comm = time.time() # Resetear contador de comunicación
             return True

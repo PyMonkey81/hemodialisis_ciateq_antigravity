@@ -7,6 +7,9 @@ from PySide6.QtWidgets import QFrame, QGridLayout, QSizePolicy, QWidget, QVBoxLa
 from PySide6.QtCore import Signal, Qt
 import json
 from gui.components.floating_message import FloatingMessage
+from gui.components.floating_confirm import FloatingConfirmDialog
+from utilities.device_diagnostics import check_all_devices
+from utilities.usb_reset import reset_usb_serial_devices
 from utilities.platform_runtime import sanitize_port_for_platform, get_runtime_config_path, safe_json_load
 import logging
 logger = logging.getLogger(__name__)
@@ -157,6 +160,9 @@ class CommPortScreen(QWidget):
         ctrl_layout.addWidget(self.cmb_main_port)
         ctrl_layout.addStretch()
         control_layout.addLayout(ctrl_layout)
+        self.lbl_main_status = QLabel("Sin verificar")
+        self.lbl_main_status.setStyleSheet("font-size: 18px; color: #475569;")
+        control_layout.addWidget(self.lbl_main_status)
         layout.addWidget(control_card, 1, 0, 1, 1)
 
         # ─── CARD 2: SENSOR CONDUCTIVIDAD HDM ────────────────────────────────
@@ -188,6 +194,9 @@ class CommPortScreen(QWidget):
         s1_layout.addWidget(self.cmb_cond_port)
         s1_layout.addStretch()
         sensor1_layout.addLayout(s1_layout)
+        self.lbl_cond_status = QLabel("Sin verificar")
+        self.lbl_cond_status.setStyleSheet("font-size: 18px; color: #475569;")
+        sensor1_layout.addWidget(self.lbl_cond_status)
         layout.addWidget(sensor1_card, 1, 1, 1, 1)
 
         # ─── CARD 3: SENSOR CONDUCTIVIDAD MEGA ───────────────────────────────
@@ -220,6 +229,9 @@ class CommPortScreen(QWidget):
         s2_layout.addWidget(self.cmb_mega_port)
         s2_layout.addStretch()
         sensor2_layout.addLayout(s2_layout)
+        self.lbl_mega_status = QLabel("Sin verificar")
+        self.lbl_mega_status.setStyleSheet("font-size: 18px; color: #475569;")
+        sensor2_layout.addWidget(self.lbl_mega_status)
         layout.addWidget(sensor2_card, 2, 0, 1, 1)
 
         # ─── CARD 4: SENSOR BIOIMPEDANCIA / UREA ─────────────────────────────
@@ -252,6 +264,9 @@ class CommPortScreen(QWidget):
         s3_layout.addWidget(self.cmb_bioz_port)
         s3_layout.addStretch()
         sensor3_layout.addLayout(s3_layout)
+        self.lbl_bioz_status = QLabel("Sin verificar")
+        self.lbl_bioz_status.setStyleSheet("font-size: 18px; color: #475569;")
+        sensor3_layout.addWidget(self.lbl_bioz_status)
         layout.addWidget(sensor3_card, 2, 1, 1, 1)
 
 
@@ -284,6 +299,9 @@ class CommPortScreen(QWidget):
         ld_layout.addWidget(self.cmb_led_port)
         ld_layout.addStretch()
         led_layout.addLayout(ld_layout)
+        self.lbl_led_status = QLabel("Sin verificar")
+        self.lbl_led_status.setStyleSheet("font-size: 18px; color: #475569;")
+        led_layout.addWidget(self.lbl_led_status)
 
         layout.addWidget(led_card, 3, 0, 1, 1)
 
@@ -355,6 +373,14 @@ class CommPortScreen(QWidget):
         self.btn_refresh.setStyleSheet(btn_style)
         self.btn_refresh.clicked.connect(self.refresh_ports)
 
+        self.btn_test_devices = QPushButton("Probar Dispositivos")
+        self.btn_test_devices.setStyleSheet(btn_style)
+        self.btn_test_devices.clicked.connect(self.run_device_selftest)
+
+        self.btn_usb_reset = QPushButton("Reiniciar USB")
+        self.btn_usb_reset.setStyleSheet(btn_style)
+        self.btn_usb_reset.clicked.connect(self._on_usb_reset_clicked)
+
         self.btn_close = QPushButton("Cerrar")
         self.btn_close.setStyleSheet(btn_style)
         if self.parent_window and hasattr(self.parent_window, "show_options_screen"):
@@ -362,8 +388,10 @@ class CommPortScreen(QWidget):
 
         buttons_layout.addWidget(self.btn_apply)
         buttons_layout.addWidget(self.btn_refresh)
+        buttons_layout.addWidget(self.btn_test_devices)
+        buttons_layout.addWidget(self.btn_usb_reset)
         buttons_layout.addWidget(self.btn_close)
-        layout.addLayout(buttons_layout, 4, 1, 1, 1)
+        layout.addLayout(buttons_layout, 4, 0, 1, 2)
         # layout.addStretch()
 
         # Llenar combos
@@ -908,9 +936,86 @@ class CommPortScreen(QWidget):
             self.btn_apply.setStyleSheet(btn_qss)
         if hasattr(self, "btn_refresh"):
             self.btn_refresh.setStyleSheet(btn_qss)
+        if hasattr(self, "btn_test_devices"):
+            self.btn_test_devices.setStyleSheet(btn_qss)
+        if hasattr(self, "btn_usb_reset"):
+            self.btn_usb_reset.setStyleSheet(btn_qss)
 
         for lbl in self.findChildren(QLabel):
             if lbl.objectName() not in ("card_title",) and lbl != getattr(self, "title_label", None):
                 txt = lbl.text()
                 if "Puerto" in txt or "19200" in txt or "Desconectado" in txt or "Conectado" in txt:
                     lbl.setStyleSheet(f"font-size: 20px; color: {lbl_color}; background: transparent;")
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self._refresh_device_status_labels(notify=False)
+        state = getattr(self.parent_window, "state", None) if self.parent_window else None
+        gemma_state = getattr(state, "current_gemma_state", None) if state is not None else None
+        if gemma_state is not None:
+            self.update_gemma_state(gemma_state)
+
+    def update_gemma_state(self, gemma_state):
+        """Bloquea cambios de puertos o reinicio USB durante terapia activa/pausada (GEMMA)."""
+        code = getattr(gemma_state, "code", None)
+        locked = code in ("F1", "D3", "A3", "D1", "D2", "A5", "F3")
+        for btn_name in ("btn_apply", "btn_usb_reset"):
+            btn = getattr(self, btn_name, None)
+            if btn is not None:
+                btn.setEnabled(not locked)
+
+    def _refresh_device_status_labels(self, notify: bool = False):
+        if not self.parent_window:
+            return []
+        results = check_all_devices(self.parent_window)
+        label_map = {
+            "main": getattr(self, "lbl_main_status", None),
+            "cond": getattr(self, "lbl_cond_status", None),
+            "mega": getattr(self, "lbl_mega_status", None),
+            "bioz": getattr(self, "lbl_bioz_status", None),
+            "led": getattr(self, "lbl_led_status", None),
+            "nibp": getattr(self, "lbl_nibp_status", None),
+        }
+        for res in results:
+            lbl = label_map.get(res.key)
+            if lbl is None:
+                continue
+            lbl.setText(res.status_text)
+            if not res.enabled:
+                color = "#64748b"
+            elif res.connected:
+                color = "#15803d"
+            else:
+                color = "#b91c1c"
+            lbl.setStyleSheet(f"font-size: 18px; font-weight: bold; color: {color}; background: transparent;")
+
+        if notify:
+            missing = [r.label for r in results if r.enabled and not r.connected]
+            if missing:
+                msg = "Sin respuesta: " + ", ".join(missing)
+                FloatingMessage(self).show_warning_message(msg, 4500)
+            else:
+                FloatingMessage(self).show_success_message("Todos los dispositivos habilitados están conectados.", 3500)
+        return results
+
+    def run_device_selftest(self):
+        """Autotest manual desde Servicio: actualiza puertos y verifica dispositivos habilitados."""
+        self.refresh_ports()
+        self._refresh_device_status_labels(notify=True)
+
+    def _on_usb_reset_clicked(self):
+        """Reinicio USB por software en Linux (bloqueado en terapia activa por GEMMA)."""
+        dlg = FloatingConfirmDialog(self.window())
+        if not dlg.show_confirm(
+            "¿Reiniciar adaptadores USB-Serial?\nSolo usar fuera de terapia.",
+            accept_text="Reiniciar",
+            cancel_text="Cancelar",
+        ):
+            return
+        count, errors = reset_usb_serial_devices()
+        self.refresh_ports()
+        self._refresh_device_status_labels(notify=False)
+        if errors and count == 0:
+            FloatingMessage(self).show_warning_message(errors[0], 4500)
+        else:
+            FloatingMessage(self).show_info_message(f"Adaptadores USB reiniciados: {count}", 4000)

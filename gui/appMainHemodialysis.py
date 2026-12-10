@@ -472,6 +472,7 @@ class HemodialysisHMI(QMainWindow):
         self.power_monitor.power_outage_confirmed.connect(self._on_power_outage_confirmed)
         self.power_monitor.pc_shutdown_requested.connect(self._on_power_shutdown_requested)
         self.power_monitor.start()
+        QTimer.singleShot(2500, self._run_startup_device_selftest)
 
     
     def _on_state_changed(self, phase: TreatmentPhase, reason: str):
@@ -1229,6 +1230,11 @@ class HemodialysisHMI(QMainWindow):
     def unclean_close(self) -> SessionRecorder:
         return self._get_session_recorder()
         
+
+    def _run_startup_device_selftest(self):
+        """Autotest automático al arranque para dispositivos habilitados."""
+        from utilities.device_diagnostics import run_startup_self_test
+        run_startup_self_test(self)
 
     def _on_power_outage_confirmed(self):
         """Interrumpe la sesión tras 5 s en batería usando el flujo de Detener terapia."""

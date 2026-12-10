@@ -16,6 +16,7 @@ from typing import Optional
 
 from PySide6.QtCore import QObject, Signal
 from utilities.platform_runtime import sanitize_port_for_platform
+from utilities.device_diagnostics import find_matching_port, get_port_usb_identity
 import logging
 logger = logging.getLogger(__name__)
 
@@ -77,7 +78,14 @@ class MegaConductivitySensor(QObject):
 
     def connect_port(self) -> bool:
         if self._user_selected_port:
-            return self._execute_connection(self._user_selected_port)
+            if self._execute_connection(self._user_selected_port):
+                return True
+            if getattr(self, "_last_usb_identity", None):
+                fallback_port = find_matching_port(usb_identity=self._last_usb_identity)
+                if fallback_port and fallback_port != self._user_selected_port:
+                    logger.info("[MEGA_COND] Reintentando por identidad USB en %s", fallback_port)
+                    return self._execute_connection(fallback_port)
+            return False
         return self._find_and_connect_auto()
 
     def _execute_connection(self, port_name: str) -> bool:
@@ -93,6 +101,7 @@ class MegaConductivitySensor(QObject):
                 self.serial_port.rts = False
 
             time.sleep(1.5)
+            self._last_usb_identity = get_port_usb_identity(port_name) or getattr(self, "_last_usb_identity", None)
             self.serial_port.reset_input_buffer()
             self.serial_port.reset_output_buffer()
             self.is_connected = True

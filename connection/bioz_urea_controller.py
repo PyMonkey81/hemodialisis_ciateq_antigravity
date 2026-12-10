@@ -93,6 +93,7 @@ from typing import Optional
 
 from PySide6.QtCore import QObject, Signal
 from utilities.platform_runtime import sanitize_port_for_platform
+from utilities.device_diagnostics import find_matching_port, get_port_usb_identity
 
 
 
@@ -120,6 +121,7 @@ class BiozUreaController(QObject):
         # --- Nuevas variables para la configuración desde la UI ---
         self._user_selected_port: Optional[str] = None # Puerto seleccionado por el usuario (e.g., "COM3")
         self._is_enabled: bool = False # Si el controlador debe intentar comunicarse o no
+        self._last_usb_identity = None
 
         self.last_Z: Optional[float] = None
         self.last_phase: Optional[float] = None
@@ -137,6 +139,10 @@ class BiozUreaController(QObject):
     def is_enabled(self) -> bool:
         """Indica si el controlador está habilitado desde configuración."""
         return self._is_enabled
+
+    def is_connected(self) -> bool:
+        """Indica si el puerto serial de BioZ/Urea está abierto."""
+        return bool(self._is_enabled and self.serial_port is not None and self.serial_port.is_open)
 
     def update_config(self, port_name: str, is_enabled: bool):
         """
@@ -245,6 +251,7 @@ class BiozUreaController(QObject):
         try:
             self.serial_port = serial.Serial(port_name, self.baudrate, timeout=1, write_timeout=1)
             time.sleep(2) # Dar tiempo al ESP32 para que se reinicie
+            self._last_usb_identity = get_port_usb_identity(port_name) or getattr(self, "_last_usb_identity", None)
             logger.info(f"[BIOZ/UREA] Conectado exitosamente en puerto ESPECÍFICO: {port_name}")
             return True
         except serial.SerialException as e:
@@ -312,6 +319,11 @@ class BiozUreaController(QObject):
                 if self._user_selected_port: # Si el usuario seleccionó un puerto específico
                     logger.debug(f"[BIOZ/UREA] Intentando conectar a puerto especificado: {self._user_selected_port}")
                     connected = self._connect_to_specific_port(self._user_selected_port)
+                    if not connected and getattr(self, "_last_usb_identity", None):
+                        fallback_port = find_matching_port(usb_identity=self._last_usb_identity, keywords=self.port_whitelist)
+                        if fallback_port and fallback_port != self._user_selected_port:
+                            logger.info("[BIOZ/UREA] Reintentando por identidad USB en %s", fallback_port)
+                            connected = self._connect_to_specific_port(fallback_port)
                 else: # Si no hay puerto específico, intentar detección automática
                     logger.debug("[BIOZ/UREA] Intentando conexión automática...")
                     connected = self._find_and_connect_auto()

@@ -55,3 +55,16 @@ PY
 ```
 
 Si aparece `Permission denied`, revisar grupos (`dialout`/`uucp`) y reglas udev.
+
+## 7. Estabilidad USB en máquina cerrada (udev y autosuspensión)
+
+1. Copiar la plantilla de reglas `docs/99-yeztli-serial.rules` a `/etc/udev/rules.d/` para fijar nombres simbólicos por VID/PID y desactivar la suspensión automática de adaptadores USB-Serial:
+
+```bash
+sudo cp docs/99-yeztli-serial.rules /etc/udev/rules.d/99-yeztli-serial.rules
+sudo udevadm control --reload-rules && sudo udevadm trigger
+```
+
+2. Desactivar autosuspensión USB a nivel de kernel en `/etc/default/grub` (`GRUB_CMDLINE_LINUX_DEFAULT="... usbcore.autosuspend=-1"`) y ejecutar `sudo update-grub`.
+
+3. Si algún adaptador USB-Serial deja de responder sin acceso físico al cable, en **Servicio → Configuración de Puertos de Comunicación** está disponible **Reiniciar USB** (usa `USBDEVFS_RESET` fuera de terapia).

@@ -61,7 +61,7 @@ class NibpCoordinator:
         if not isinstance(loaded, dict):
             loaded = {}
         config = {**NIBP_DEFAULT_CONFIG, **loaded}
-        auto_spo2_wanted = bool(config.get("spo2_enabled"))
+        auto_spo2_wanted = bool(config.get("enabled", False)) and bool(config.get("spo2_enabled"))
 
         if not auto_spo2_wanted:
             return
@@ -103,7 +103,10 @@ class NibpCoordinator:
         if not isinstance(loaded, dict):
             loaded = {}
         config = {**NIBP_DEFAULT_CONFIG, **loaded}
-        if not config.get("auto_during_therapy"):
+        if not config.get("enabled", False) or not config.get("auto_during_therapy"):
+            return
+        nibp = getattr(self.window, "nibp", None)
+        if nibp is None or (hasattr(nibp, "is_connected") and not nibp.is_connected):
             return
 
         interval_min = safe_int(config.get("interval_min", 15), 15)

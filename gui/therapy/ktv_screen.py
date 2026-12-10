@@ -329,6 +329,12 @@ class KTVScreen(QWidget):
                 f"border-radius: 8px; padding: 4px 10px;"
             )
 
+    def _is_bioz_available(self) -> tuple[bool, str]:
+        ctrl = getattr(self.parent_window, "ktv_controller", None) if self.parent_window else None
+        if ctrl is not None and hasattr(ctrl, "_is_bioz_available"):
+            return ctrl._is_bioz_available()
+        return True, ""
+
     def update_state(self, phase: TreatmentPhase):
         btn = getattr(self, "btn_run_ktv", None)
         lbl_schedule = getattr(self, "lbl_next_schedule", None)
@@ -338,11 +344,14 @@ class KTVScreen(QWidget):
         if not isValid(btn) or not isValid(lbl_schedule):
             return
 
-        active = phase == TreatmentPhase.RUNNING
+        bioz_ok, bioz_reason = self._is_bioz_available()
+        active = phase == TreatmentPhase.RUNNING and bioz_ok
         btn.setEnabled(active)
         self.refresh_frequency_display()
 
-        if phase in (TreatmentPhase.PREPARING, TreatmentPhase.READY):
+        if not bioz_ok:
+            lbl_schedule.setText(f"Próxima medición: {bioz_reason}")
+        elif phase in (TreatmentPhase.PREPARING, TreatmentPhase.READY):
             freq = self._get_controller_frequency_minutes()
             if freq in (15, 30):
                 lbl_schedule.setText(f"Al iniciar: cada {freq} min")
@@ -352,12 +361,13 @@ class KTVScreen(QWidget):
             lbl_schedule.setText("Próxima medición: No programado")
 
     def update_gemma_state(self, gemma_state):
-        """Aplica restricciones GEMMA en pantalla Kt/V."""
+        """Aplica restricciones GEMMA y disponibilidad BioZ en pantalla Kt/V."""
         btn = getattr(self, "btn_run_ktv", None)
         if btn is None or not isValid(btn):
             return
+        bioz_ok, _ = self._is_bioz_available()
         code = getattr(gemma_state, "code", None)
-        if code in ("PZ", "D1", "D2", "A5", "F3", "F4"):
+        if not bioz_ok or code in ("PZ", "D1", "D2", "A5", "F3", "F4"):
             btn.setEnabled(False)
         elif code == "D3":
             btn.setEnabled(True)
