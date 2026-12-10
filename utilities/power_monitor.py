@@ -35,6 +35,11 @@ _IOCTL_BATTERY_QUERY_STATUS = 0x0029404C
 
 _SPDRP_HARDWAREID = 1
 _APC_HARDWARE_ID_TOKEN = "VID_051D"
+_APC_PRODUCT_ID_TOKEN = "PID_0002"
+_HIDP_STATUS_SUCCESS = 0x00110000
+_HIDP_FEATURE = 2
+_hid_missing_usages_logged = False
+_hid_errors_logged: set[str] = set()
 
 
 @dataclass(frozen=True)
@@ -116,6 +121,291 @@ class _BATTERY_STATUS(ctypes.Structure):
     ]
 
 
+class _HIDP_CAPS(ctypes.Structure):
+    _fields_ = [
+        ("Usage", ctypes.c_uint16),
+        ("UsagePage", ctypes.c_uint16),
+        ("InputReportByteLength", ctypes.c_uint16),
+        ("OutputReportByteLength", ctypes.c_uint16),
+        ("FeatureReportByteLength", ctypes.c_uint16),
+        ("Reserved", ctypes.c_uint16 * 17),
+        ("NumberLinkCollectionNodes", ctypes.c_uint16),
+        ("NumberInputButtonCaps", ctypes.c_uint16),
+        ("NumberInputValueCaps", ctypes.c_uint16),
+        ("NumberInputDataIndices", ctypes.c_uint16),
+        ("NumberOutputButtonCaps", ctypes.c_uint16),
+        ("NumberOutputValueCaps", ctypes.c_uint16),
+        ("NumberOutputDataIndices", ctypes.c_uint16),
+        ("NumberFeatureButtonCaps", ctypes.c_uint16),
+        ("NumberFeatureValueCaps", ctypes.c_uint16),
+        ("NumberFeatureDataIndices", ctypes.c_uint16),
+    ]
+
+
+class _HIDP_VALUE_CAPS(ctypes.Structure):
+    _fields_ = [
+        ("UsagePage", ctypes.c_uint16),
+        ("ReportID", ctypes.c_ubyte),
+        ("IsAlias", ctypes.c_ubyte),
+        ("BitField", ctypes.c_uint16),
+        ("LinkCollection", ctypes.c_uint16),
+        ("LinkUsage", ctypes.c_uint16),
+        ("LinkUsagePage", ctypes.c_uint16),
+        ("IsRange", ctypes.c_ubyte),
+        ("IsStringRange", ctypes.c_ubyte),
+        ("IsDesignatorRange", ctypes.c_ubyte),
+        ("IsAbsolute", ctypes.c_ubyte),
+        ("HasNull", ctypes.c_ubyte),
+        ("Reserved", ctypes.c_ubyte),
+        ("BitSize", ctypes.c_uint16),
+        ("ReportCount", ctypes.c_uint16),
+        ("Reserved2", ctypes.c_uint16 * 5),
+        ("UnitsExp", ctypes.c_uint32),
+        ("Units", ctypes.c_uint32),
+        ("LogicalMin", ctypes.c_int32),
+        ("LogicalMax", ctypes.c_int32),
+        ("PhysicalMin", ctypes.c_int32),
+        ("PhysicalMax", ctypes.c_int32),
+        ("UsageMin", ctypes.c_uint16),
+        ("UsageMax", ctypes.c_uint16),
+        ("Other", ctypes.c_uint16 * 6),
+    ]
+
+
+class _HIDP_BUTTON_CAPS(ctypes.Structure):
+    _fields_ = [
+        ("UsagePage", ctypes.c_uint16),
+        ("ReportID", ctypes.c_ubyte),
+        ("IsAlias", ctypes.c_ubyte),
+        ("BitField", ctypes.c_uint16),
+        ("LinkCollection", ctypes.c_uint16),
+        ("LinkUsage", ctypes.c_uint16),
+        ("LinkUsagePage", ctypes.c_uint16),
+        ("IsRange", ctypes.c_ubyte),
+        ("IsStringRange", ctypes.c_ubyte),
+        ("IsDesignatorRange", ctypes.c_ubyte),
+        ("IsAbsolute", ctypes.c_ubyte),
+        ("ReportCount", ctypes.c_uint16),
+        ("Reserved2", ctypes.c_uint16),
+        ("Reserved", ctypes.c_uint32 * 9),
+        ("UsageMin", ctypes.c_uint16),
+        ("UsageMax", ctypes.c_uint16),
+        ("Other", ctypes.c_uint16 * 6),
+    ]
+
+
+def _hid_error(message: str) -> None:
+    if message not in _hid_errors_logged:
+        logger.warning("[POWER] %s", message)
+        _hid_errors_logged.add(message)
+
+
+def _read_hid_power_status(handle: int) -> Optional[PowerStatus]:
+    global _hid_missing_usages_logged
+    try:
+        hid = ctypes.windll.hid
+    except OSError as exc:
+        _hid_error(f"No se pudo cargar hid.dll: {exc}")
+        return PowerStatus(None, None, "windows")
+    hid.HidD_GetPreparsedData.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p)]
+    hid.HidD_GetPreparsedData.restype = ctypes.c_ubyte
+    hid.HidD_FreePreparsedData.argtypes = [ctypes.c_void_p]
+    hid.HidD_FreePreparsedData.restype = ctypes.c_ubyte
+    hid.HidD_GetFeature.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint32]
+    hid.HidD_GetFeature.restype = ctypes.c_ubyte
+    hid.HidP_GetCaps.argtypes = [ctypes.c_void_p, ctypes.POINTER(_HIDP_CAPS)]
+    hid.HidP_GetCaps.restype = ctypes.c_uint32
+    hid.HidP_GetValueCaps.argtypes = [
+        ctypes.c_int, ctypes.POINTER(_HIDP_VALUE_CAPS), ctypes.POINTER(ctypes.c_uint16), ctypes.c_void_p
+    ]
+    hid.HidP_GetValueCaps.restype = ctypes.c_uint32
+    hid.HidP_GetButtonCaps.argtypes = [
+        ctypes.c_int, ctypes.POINTER(_HIDP_BUTTON_CAPS), ctypes.POINTER(ctypes.c_uint16), ctypes.c_void_p
+    ]
+    hid.HidP_GetButtonCaps.restype = ctypes.c_uint32
+    hid.HidP_GetUsageValue.argtypes = [
+        ctypes.c_int, ctypes.c_uint16, ctypes.c_uint16, ctypes.c_uint16,
+        ctypes.POINTER(ctypes.c_uint32), ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint32,
+    ]
+    hid.HidP_GetUsageValue.restype = ctypes.c_uint32
+    hid.HidP_GetUsages.argtypes = [
+        ctypes.c_int, ctypes.c_uint16, ctypes.c_uint16, ctypes.POINTER(ctypes.c_uint16),
+        ctypes.POINTER(ctypes.c_uint32), ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint32,
+    ]
+    hid.HidP_GetUsages.restype = ctypes.c_uint32
+    hid.HidP_MaxUsageListLength.argtypes = [ctypes.c_int, ctypes.c_uint16, ctypes.c_void_p]
+    hid.HidP_MaxUsageListLength.restype = ctypes.c_uint32
+
+    unknown = PowerStatus(None, None, "windows")
+    preparsed = ctypes.c_void_p()
+    if not hid.HidD_GetPreparsedData(handle, ctypes.byref(preparsed)):
+        _hid_error("No se pudieron leer los datos HID del UPS.")
+        return unknown
+    try:
+        caps = _HIDP_CAPS()
+        if hid.HidP_GetCaps(preparsed, ctypes.byref(caps)) != _HIDP_STATUS_SUCCESS:
+            _hid_error("No se pudieron leer las capacidades de reportes HID del UPS.")
+            return unknown
+        if (caps.UsagePage, caps.Usage) != (0x84, 0x04):
+            return None
+        if not caps.FeatureReportByteLength:
+            _hid_error("El UPS no dispone de reportes HID de características.")
+            return unknown
+
+        value_count = ctypes.c_uint16(caps.NumberFeatureValueCaps)
+        button_count = ctypes.c_uint16(caps.NumberFeatureButtonCaps)
+        value_caps = (_HIDP_VALUE_CAPS * value_count.value)()
+        button_caps = (_HIDP_BUTTON_CAPS * button_count.value)()
+        if (value_count.value and hid.HidP_GetValueCaps(
+            _HIDP_FEATURE, value_caps, ctypes.byref(value_count), preparsed
+        ) != _HIDP_STATUS_SUCCESS) or (button_count.value and hid.HidP_GetButtonCaps(
+            _HIDP_FEATURE, button_caps, ctypes.byref(button_count), preparsed
+        ) != _HIDP_STATUS_SUCCESS):
+            _hid_error("No se pudieron leer los usages HID del UPS.")
+            return unknown
+
+        targets = {(page, usage) for page in (0x84, 0x85) for usage in (0xD0, 0x45)}
+        targets.add((0x85, 0x66))
+        matches = []
+        all_caps = [(cap, False) for cap in value_caps[:value_count.value]]
+        all_caps += [(cap, True) for cap in button_caps[:button_count.value]]
+        for cap, is_button in all_caps:
+            for page, usage in targets:
+                if cap.UsagePage == page and (
+                    cap.UsageMin <= usage <= cap.UsageMax if cap.IsRange else cap.UsageMin == usage
+                ):
+                    matches.append((cap, is_button, page, usage))
+
+        reports = {}
+        values = {}
+        button_values = set()
+        for cap, is_button, page, usage in matches:
+            if cap.ReportID not in reports:
+                report = (ctypes.c_ubyte * caps.FeatureReportByteLength)()
+                report[0] = cap.ReportID
+                if not hid.HidD_GetFeature(handle, report, len(report)):
+                    _hid_error(f"No se pudo leer el reporte HID 0x{cap.ReportID:02X} del UPS.")
+                    reports[cap.ReportID] = None
+                else:
+                    reports[cap.ReportID] = report
+            report = reports[cap.ReportID]
+            if report is None:
+                continue
+            if is_button:
+                length = ctypes.c_uint32(hid.HidP_MaxUsageListLength(_HIDP_FEATURE, page, preparsed))
+                usages = (ctypes.c_uint16 * length.value)()
+                result = hid.HidP_GetUsages(
+                    _HIDP_FEATURE, page, cap.LinkCollection, usages, ctypes.byref(length),
+                    preparsed, report, len(report),
+                )
+                if result == _HIDP_STATUS_SUCCESS and (page, usage) not in button_values:
+                    values[(page, usage)] = int(usage in usages[:length.value])
+                    button_values.add((page, usage))
+            else:
+                value = ctypes.c_uint32()
+                result = hid.HidP_GetUsageValue(
+                    _HIDP_FEATURE, page, cap.LinkCollection, usage, ctypes.byref(value),
+                    preparsed, report, len(report),
+                )
+                if result == _HIDP_STATUS_SUCCESS and (page, usage) not in values:
+                    values[(page, usage)] = value.value
+
+        on_battery = None
+        for page in (0x84, 0x85):
+            ac = values.get((page, 0xD0))
+            discharging = values.get((page, 0x45))
+            if ac == 0 or discharging == 1:
+                on_battery = True
+                break
+            if ac == 1 and discharging == 0:
+                on_battery = False
+                break
+
+        if on_battery is None and not _hid_missing_usages_logged:
+            report_ids = {cap.ReportID for cap, _ in all_caps} or {0}
+            for report_id in sorted(report_ids):
+                if report_id not in reports:
+                    report = (ctypes.c_ubyte * caps.FeatureReportByteLength)()
+                    report[0] = report_id
+                    if hid.HidD_GetFeature(handle, report, len(report)):
+                        reports[report_id] = report
+            raw = " ".join(bytes(report).hex().upper() for report in reports.values() if report is not None)
+            logger.warning("[POWER] Usages de estado HID no disponibles; reportes hex: %s", raw or "(sin reporte)")
+            _hid_missing_usages_logged = True
+        percent = values.get((0x85, 0x66))
+        return PowerStatus(on_battery, percent if percent is not None and 0 <= percent <= 100 else None, "windows")
+    finally:
+        hid.HidD_FreePreparsedData(preparsed)
+
+
+def _read_windows_hid_power_status(setupapi, kernel32) -> PowerStatus:
+    hid_guid = _GUID(
+        0x4D1E55B2, 0xF16F, 0x11CF,
+        (ctypes.c_ubyte * 8)(0x88, 0xCB, 0x00, 0x11, 0x11, 0x00, 0x00, 0x30),
+    )
+    invalid_handle = ctypes.c_void_p(-1).value
+    hdev = setupapi.SetupDiGetClassDevsW(
+        ctypes.byref(hid_guid), None, None, _DIGCF_PRESENT | _DIGCF_DEVICEINTERFACE
+    )
+    if not hdev or hdev == invalid_handle:
+        _hid_error("No se pudieron enumerar las interfaces HID.")
+        return PowerStatus(None, None, "windows")
+
+    try:
+        index = 0
+        while True:
+            if_data = _SP_DEVICE_INTERFACE_DATA()
+            if_data.cbSize = ctypes.sizeof(if_data)
+            if not setupapi.SetupDiEnumDeviceInterfaces(
+                hdev, None, ctypes.byref(hid_guid), index, ctypes.byref(if_data)
+            ):
+                break
+            index += 1
+            req_size = ctypes.c_uint32()
+            setupapi.SetupDiGetDeviceInterfaceDetailW(
+                hdev, ctypes.byref(if_data), None, 0, ctypes.byref(req_size), None
+            )
+            if req_size.value <= 4:
+                continue
+            buf = ctypes.create_string_buffer(req_size.value)
+            ctypes.cast(buf, ctypes.POINTER(ctypes.c_uint32))[0] = 8 if ctypes.sizeof(ctypes.c_void_p) == 8 else 6
+            dev_info = _SP_DEVINFO_DATA()
+            dev_info.cbSize = ctypes.sizeof(dev_info)
+            if not setupapi.SetupDiGetDeviceInterfaceDetailW(
+                hdev, ctypes.byref(if_data), buf, req_size.value, ctypes.byref(req_size), ctypes.byref(dev_info)
+            ):
+                continue
+            hw_buf = ctypes.create_unicode_buffer(512)
+            hw_req = ctypes.c_uint32()
+            if not setupapi.SetupDiGetDeviceRegistryPropertyW(
+                hdev, ctypes.byref(dev_info), _SPDRP_HARDWAREID, None,
+                hw_buf, ctypes.sizeof(hw_buf), ctypes.byref(hw_req),
+            ):
+                continue
+            hw_ids = ctypes.wstring_at(
+                ctypes.addressof(hw_buf), min(hw_req.value // ctypes.sizeof(ctypes.c_wchar), len(hw_buf))
+            ).upper().split("\0")
+            if not any(_APC_HARDWARE_ID_TOKEN in hw_id and _APC_PRODUCT_ID_TOKEN in hw_id for hw_id in hw_ids):
+                continue
+            dev_path = ctypes.wstring_at(ctypes.addressof(buf) + 4)
+            handle = kernel32.CreateFileW(
+                dev_path, _GENERIC_READ | _GENERIC_WRITE, _FILE_SHARE_READ | _FILE_SHARE_WRITE,
+                None, _OPEN_EXISTING, _FILE_ATTRIBUTE_NORMAL, None,
+            )
+            if not handle or handle == invalid_handle:
+                _hid_error("No se pudo abrir la interfaz HID del UPS APC.")
+                continue
+            try:
+                status = _read_hid_power_status(handle)
+                if status is not None:
+                    return status
+            finally:
+                kernel32.CloseHandle(handle)
+    finally:
+        setupapi.SetupDiDestroyDeviceInfoList(hdev)
+    return PowerStatus(None, None, "windows")
+
+
 def _read_windows_power_status() -> PowerStatus:
     """Lee el estado de batería HID/UPS vía SetupDi + IOCTL_BATTERY_QUERY_TAG/STATUS."""
     try:
@@ -195,9 +485,10 @@ def _read_windows_power_status() -> PowerStatus:
         _DIGCF_PRESENT | _DIGCF_DEVICEINTERFACE,
     )
     if not hdev or hdev == invalid_handle:
-        return PowerStatus(None, None, "windows")
+        return _read_windows_hid_power_status(setupapi, kernel32)
 
     detail_cb_size = 8 if ctypes.sizeof(ctypes.c_void_p) == 8 else 6
+    found_apc = False
     try:
         index = 0
         while True:
@@ -248,6 +539,7 @@ def _read_windows_power_status() -> PowerStatus:
 
             if _APC_HARDWARE_ID_TOKEN not in hw_id.upper() and _APC_HARDWARE_ID_TOKEN not in dev_path.upper():
                 continue
+            found_apc = True
             handle = kernel32.CreateFileW(
                 dev_path,
                 _GENERIC_READ | _GENERIC_WRITE,
@@ -323,6 +615,8 @@ def _read_windows_power_status() -> PowerStatus:
     finally:
         setupapi.SetupDiDestroyDeviceInfoList(hdev)
 
+    if not found_apc:
+        return _read_windows_hid_power_status(setupapi, kernel32)
     return PowerStatus(None, None, "windows")
 
 
