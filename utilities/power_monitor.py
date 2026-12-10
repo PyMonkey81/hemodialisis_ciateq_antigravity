@@ -36,7 +36,9 @@ _IOCTL_BATTERY_QUERY_STATUS = 0x0029404C
 _SPDRP_HARDWAREID = 1
 _APC_HARDWARE_ID_TOKEN = "VID_051D"
 _APC_PRODUCT_ID_TOKEN = "PID_0002"
+_APC_USAGE_PAGE_TOKEN = "UP:0084"
 _HIDP_STATUS_SUCCESS = 0x00110000
+_HIDP_INPUT = 0
 _HIDP_FEATURE = 2
 _hid_missing_usages_logged = False
 _hid_errors_logged: set[str] = set()
@@ -213,6 +215,8 @@ def _read_hid_power_status(handle: int) -> Optional[PowerStatus]:
     hid.HidD_FreePreparsedData.restype = ctypes.c_ubyte
     hid.HidD_GetFeature.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint32]
     hid.HidD_GetFeature.restype = ctypes.c_ubyte
+    hid.HidD_GetInputReport.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint32]
+    hid.HidD_GetInputReport.restype = ctypes.c_ubyte
     hid.HidP_GetCaps.argtypes = [ctypes.c_void_p, ctypes.POINTER(_HIDP_CAPS)]
     hid.HidP_GetCaps.restype = ctypes.c_uint32
     hid.HidP_GetValueCaps.argtypes = [
@@ -248,67 +252,90 @@ def _read_hid_power_status(handle: int) -> Optional[PowerStatus]:
             return unknown
         if (caps.UsagePage, caps.Usage) != (0x84, 0x04):
             return None
-        if not caps.FeatureReportByteLength:
-            _hid_error("El UPS no dispone de reportes HID de características.")
-            return unknown
 
-        value_count = ctypes.c_uint16(caps.NumberFeatureValueCaps)
-        button_count = ctypes.c_uint16(caps.NumberFeatureButtonCaps)
-        value_caps = (_HIDP_VALUE_CAPS * value_count.value)()
-        button_caps = (_HIDP_BUTTON_CAPS * button_count.value)()
-        if (value_count.value and hid.HidP_GetValueCaps(
-            _HIDP_FEATURE, value_caps, ctypes.byref(value_count), preparsed
-        ) != _HIDP_STATUS_SUCCESS) or (button_count.value and hid.HidP_GetButtonCaps(
-            _HIDP_FEATURE, button_caps, ctypes.byref(button_count), preparsed
-        ) != _HIDP_STATUS_SUCCESS):
-            _hid_error("No se pudieron leer los usages HID del UPS.")
-            return unknown
+        def read_reports(report_type, report_length, value_total, button_total, targets):
+            reports = {}
+            values = {}
+            all_caps = []
+            if not report_length:
+                return values, all_caps, reports
+            value_count = ctypes.c_uint16(value_total)
+            button_count = ctypes.c_uint16(button_total)
+            value_caps = (_HIDP_VALUE_CAPS * value_count.value)()
+            button_caps = (_HIDP_BUTTON_CAPS * button_count.value)()
+            if (value_count.value and hid.HidP_GetValueCaps(
+                report_type, value_caps, ctypes.byref(value_count), preparsed
+            ) != _HIDP_STATUS_SUCCESS) or (button_count.value and hid.HidP_GetButtonCaps(
+                report_type, button_caps, ctypes.byref(button_count), preparsed
+            ) != _HIDP_STATUS_SUCCESS):
+                _hid_error(f"No se pudieron leer los usages HID del UPS (tipo {report_type}).")
+                return values, all_caps, reports
+
+            all_caps = [(cap, False) for cap in value_caps[:value_count.value]]
+            all_caps += [(cap, True) for cap in button_caps[:button_count.value]]
+            button_values = set()
+            for cap, is_button in all_caps:
+                for page, usage in targets:
+                    if cap.UsagePage != page or not (
+                        cap.UsageMin <= usage <= cap.UsageMax if cap.IsRange else cap.UsageMin == usage
+                    ):
+                        continue
+                    if cap.ReportID not in reports:
+                        report = (ctypes.c_ubyte * report_length)()
+                        report[0] = cap.ReportID
+                        get_report = hid.HidD_GetFeature if report_type == _HIDP_FEATURE else hid.HidD_GetInputReport
+                        if not get_report(handle, report, len(report)):
+                            _hid_error(f"No se pudo leer el reporte HID {report_type}:0x{cap.ReportID:02X} del UPS.")
+                            reports[cap.ReportID] = None
+                        else:
+                            reports[cap.ReportID] = report
+                    report = reports[cap.ReportID]
+                    if report is None:
+                        continue
+                    if is_button:
+                        length = ctypes.c_uint32(hid.HidP_MaxUsageListLength(report_type, page, preparsed))
+                        usages = (ctypes.c_uint16 * length.value)()
+                        result = hid.HidP_GetUsages(
+                            report_type, page, cap.LinkCollection, usages, ctypes.byref(length),
+                            preparsed, report, len(report),
+                        )
+                        if result != _HIDP_STATUS_SUCCESS:
+                            _hid_error(
+                                f"No se pudo interpretar el usage HID {page:02X}/{usage:02X} "
+                                f"(tipo {report_type}, estado 0x{result:08X})."
+                            )
+                        elif (page, usage) not in button_values:
+                            values[(page, usage)] = int(usage in usages[:length.value])
+                            button_values.add((page, usage))
+                    else:
+                        value = ctypes.c_uint32()
+                        result = hid.HidP_GetUsageValue(
+                            report_type, page, cap.LinkCollection, usage, ctypes.byref(value),
+                            preparsed, report, len(report),
+                        )
+                        if result != _HIDP_STATUS_SUCCESS:
+                            _hid_error(
+                                f"No se pudo interpretar el usage HID {page:02X}/{usage:02X} "
+                                f"(tipo {report_type}, estado 0x{result:08X})."
+                            )
+                        elif (page, usage) not in values:
+                            values[(page, usage)] = value.value
+            return values, all_caps, reports
 
         targets = {(page, usage) for page in (0x84, 0x85) for usage in (0xD0, 0x45)}
         targets.add((0x85, 0x66))
-        matches = []
-        all_caps = [(cap, False) for cap in value_caps[:value_count.value]]
-        all_caps += [(cap, True) for cap in button_caps[:button_count.value]]
-        for cap, is_button in all_caps:
-            for page, usage in targets:
-                if cap.UsagePage == page and (
-                    cap.UsageMin <= usage <= cap.UsageMax if cap.IsRange else cap.UsageMin == usage
-                ):
-                    matches.append((cap, is_button, page, usage))
-
-        reports = {}
-        values = {}
-        button_values = set()
-        for cap, is_button, page, usage in matches:
-            if cap.ReportID not in reports:
-                report = (ctypes.c_ubyte * caps.FeatureReportByteLength)()
-                report[0] = cap.ReportID
-                if not hid.HidD_GetFeature(handle, report, len(report)):
-                    _hid_error(f"No se pudo leer el reporte HID 0x{cap.ReportID:02X} del UPS.")
-                    reports[cap.ReportID] = None
-                else:
-                    reports[cap.ReportID] = report
-            report = reports[cap.ReportID]
-            if report is None:
-                continue
-            if is_button:
-                length = ctypes.c_uint32(hid.HidP_MaxUsageListLength(_HIDP_FEATURE, page, preparsed))
-                usages = (ctypes.c_uint16 * length.value)()
-                result = hid.HidP_GetUsages(
-                    _HIDP_FEATURE, page, cap.LinkCollection, usages, ctypes.byref(length),
-                    preparsed, report, len(report),
-                )
-                if result == _HIDP_STATUS_SUCCESS and (page, usage) not in button_values:
-                    values[(page, usage)] = int(usage in usages[:length.value])
-                    button_values.add((page, usage))
-            else:
-                value = ctypes.c_uint32()
-                result = hid.HidP_GetUsageValue(
-                    _HIDP_FEATURE, page, cap.LinkCollection, usage, ctypes.byref(value),
-                    preparsed, report, len(report),
-                )
-                if result == _HIDP_STATUS_SUCCESS and (page, usage) not in values:
-                    values[(page, usage)] = value.value
+        values, all_caps, reports = read_reports(
+            _HIDP_FEATURE, caps.FeatureReportByteLength,
+            caps.NumberFeatureValueCaps, caps.NumberFeatureButtonCaps, targets,
+        )
+        missing = {(0x84, usage) for usage in (0xD0, 0x45) if values.get((0x84, usage)) not in (0, 1)}
+        input_reports = {}
+        if missing:
+            input_values, _, input_reports = read_reports(
+                _HIDP_INPUT, caps.InputReportByteLength,
+                caps.NumberInputValueCaps, caps.NumberInputButtonCaps, missing,
+            )
+            values.update(input_values)
 
         on_battery = None
         for page in (0x84, 0x85):
@@ -322,14 +349,17 @@ def _read_hid_power_status(handle: int) -> Optional[PowerStatus]:
                 break
 
         if on_battery is None and not _hid_missing_usages_logged:
-            report_ids = {cap.ReportID for cap, _ in all_caps} or {0}
+            report_ids = ({cap.ReportID for cap, _ in all_caps} or {0}) if caps.FeatureReportByteLength else set()
             for report_id in sorted(report_ids):
                 if report_id not in reports:
                     report = (ctypes.c_ubyte * caps.FeatureReportByteLength)()
                     report[0] = report_id
                     if hid.HidD_GetFeature(handle, report, len(report)):
                         reports[report_id] = report
-            raw = " ".join(bytes(report).hex().upper() for report in reports.values() if report is not None)
+            raw = " ".join(
+                bytes(report).hex().upper()
+                for report in list(reports.values()) + list(input_reports.values()) if report is not None
+            )
             logger.warning("[POWER] Usages de estado HID no disponibles; reportes hex: %s", raw or "(sin reporte)")
             _hid_missing_usages_logged = True
         percent = values.get((0x85, 0x66))
@@ -385,7 +415,11 @@ def _read_windows_hid_power_status(setupapi, kernel32) -> PowerStatus:
             hw_ids = ctypes.wstring_at(
                 ctypes.addressof(hw_buf), min(hw_req.value // ctypes.sizeof(ctypes.c_wchar), len(hw_buf))
             ).upper().split("\0")
-            if not any(_APC_HARDWARE_ID_TOKEN in hw_id and _APC_PRODUCT_ID_TOKEN in hw_id for hw_id in hw_ids):
+            if not any(
+                _APC_HARDWARE_ID_TOKEN in hw_id
+                and (_APC_PRODUCT_ID_TOKEN in hw_id or _APC_USAGE_PAGE_TOKEN in hw_id)
+                for hw_id in hw_ids
+            ):
                 continue
             dev_path = ctypes.wstring_at(ctypes.addressof(buf) + 4)
             handle = kernel32.CreateFileW(
