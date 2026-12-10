@@ -162,7 +162,7 @@ class SessionRecorder:
             "historial_limpieza",
         )
 
-    def _validate_session(self, start_time: QDateTime, end_time: QDateTime) -> bool:
+    def _validate_session(self, start_time: QDateTime, end_time: QDateTime, interrupted: bool = False) -> bool:
         """Valida que la sesión sea lógica y no duplicada"""
         if start_time is None or end_time is None:
             logger.warning("Intento de registrar sesión sin tiempo de inicio o fin")
@@ -173,21 +173,28 @@ class SessionRecorder:
             return False
 
         duration_seconds = start_time.secsTo(end_time)
-        if duration_seconds < 60:  # Menos de 1 minuto
+        if duration_seconds < 60 and not interrupted:  # Menos de 1 minuto
             logger.warning(f"Sesión muy corta ({duration_seconds} segundos). No se registrará.")
             return False
 
         return True
 
-    def register_treatment_session(self):
+    def register_treatment_session(self, completion_status: str = "Completada"):
         """Registra una sesión completa de tratamiento con validación"""
+        interrupted = completion_status == "Interrumpida por corte de energía"
+        if interrupted and not self.window.current_treatment_start:
+            tracker = getattr(self.window, "session_tracker", None)
+            if tracker is not None and tracker.start_dt is not None:
+                self.window.current_treatment_start = QDateTime(tracker.start_dt)
         if not self.window.current_treatment_start:
+            if interrupted:
+                logger.error("No se pudo registrar la sesión interrumpida: falta la hora de inicio.")
             return
 
         end_time = QDateTime.currentDateTime()
         
         # Validación de fechas
-        if not self._validate_session(self.window.current_treatment_start, end_time):
+        if not self._validate_session(self.window.current_treatment_start, end_time, interrupted=interrupted):
             self.window.current_treatment_start = None
             logger.debug("Sesión de tratamiento descartada por validación")
             return
@@ -205,7 +212,7 @@ class SessionRecorder:
         report_data = {}
         try:
             report_data = self.window.build_current_clinical_report(
-                completion_status="Completada",
+                completion_status=completion_status,
                 start_time_str=self.window.current_treatment_start.toString("HH:mm:ss"),
                 end_time_str=end_time.toString("HH:mm:ss"),
                 override_elapsed_s=float(duration_seconds),
@@ -242,11 +249,19 @@ class SessionRecorder:
             "report_csv_path": report_bundle.get("csv_path", ""),
             "timestamp_registro": QDateTime.currentDateTime().toString("yyyy-MM-dd HH:mm:ss")
         }
+        if interrupted:
+            record["estado"] = completion_status
         
         # Evitar duplicados cercanos (últimos 5 minutos)
         if self.window.treatment_history:
             last = self.window.treatment_history[-1]
             if last["fecha"] == record["fecha"] and last["hora_inicio"] == record["hora_inicio"]:
+                if interrupted:
+                    last["estado"] = completion_status
+                    for key in ("report_id", "report_pdf_path", "report_json_path", "report_csv_path"):
+                        if record[key]:
+                            last[key] = record[key]
+                    self._save_treatment_history()
                 logger.info("Sesión de tratamiento ya guardada de forma síncrona.")
                 self.window.current_treatment_start = None
                 return

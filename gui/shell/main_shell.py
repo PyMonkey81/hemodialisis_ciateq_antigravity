@@ -526,8 +526,11 @@ class MainShell:
         tokens = ThemeManager.get_tokens()
         is_mono = bool(tokens.get("monochrome", False))
         is_dark = bool(tokens.get("is_dark", False))
+        power_alarm = next(
+            (alarm for alarm in self.window.active_alarms if alarm[0] == "CORTE DE ENERGÍA"), None
+        )
 
-        if not self.window.serial_comm or not self.window.serial_comm.is_connected:
+        if power_alarm is None and (not self.window.serial_comm or not self.window.serial_comm.is_connected):
             self.window.status_label.setText("RECONECTANDO")
             if is_mono:
                 self.window.status_label.setStyleSheet("""
@@ -543,7 +546,7 @@ class MainShell:
                 """)
             return
 
-        if getattr(self.window, "_connection_just_established_ticks", 0) > 0:
+        if power_alarm is None and getattr(self.window, "_connection_just_established_ticks", 0) > 0:
             self.window._connection_just_established_ticks -= 1
             self.window.status_label.setText("CONEXION\nESTABLECIDA")
             if is_mono:
@@ -600,7 +603,7 @@ class MainShell:
         name, value, level = top_alarm
 
         short_label = name
-        is_boolean = False
+        is_boolean = name == "CORTE DE ENERGÍA"
 
         for group in VARIABLES.values():
             if isinstance(group, dict):
@@ -1419,6 +1422,10 @@ class MainShell:
         self.window.calibration_screen.valueChanged.connect(self.window.handleGlobalValueChange)
         self.window.manual_mode_screen.valueChanged.connect(self.window.handleGlobalValueChange)
 
+    def _on_ktv_measurement_aborted(self, _reason):
+        if self.window.state.current_gemma_state != GemmaState.PZ:
+            self.window.KTVScreen.reset_screen_data(preserve_frequency=True)
+
     def start_shown(self):
         # self.master_timer.timeout.connect(self.KTVScreen.on_master_tick)
         self.window.ktv_controller.ktv_calculated.connect(
@@ -1428,8 +1435,8 @@ class MainShell:
             self.window.KTVScreen.update_schedule_display
         )  # MODIFICADO: Para actualizar la etiqueta de próxima medición
         self.window.ktv_controller.measurement_aborted.connect(
-            lambda _reason: self.window.KTVScreen.reset_screen_data(preserve_frequency=True)
-        )  # Limpiar UI si se aborta medición sin perder frecuencia seleccionada
+            self._on_ktv_measurement_aborted
+        )
 
         self.window.master_timer.timeout.connect(
             lambda: self.window.KTVScreen.update_patient_data(self.window.current_values)

@@ -714,6 +714,8 @@ class PowerMonitor(QObject):
     """Supervisa cortes de red eléctrica y coordina detención de terapia y apagado de PC."""
 
     power_outage_confirmed = Signal()
+    power_restored = Signal()
+    power_status_sampled = Signal(object)
     pc_shutdown_requested = Signal()
     pc_shutdown_cancelled = Signal()
 
@@ -758,6 +760,7 @@ class PowerMonitor(QObject):
         """Evalúa una lectura actual de energía y dispara transiciones si corresponde."""
         now = time.monotonic() if now_mono is None else float(now_mono)
         status = self._status_reader()
+        self.power_status_sampled.emit(status)
 
         if status.on_battery is None:
             if not self._unknown_logged:
@@ -818,9 +821,11 @@ class PowerMonitor(QObject):
             logger.info("[POWER] Red eléctrica restablecida; cancelando apagado del sistema.")
             self.cancel_os_shutdown()
             self.pc_shutdown_cancelled.emit()
+            self.power_restored.emit()
         elif self._outage_confirmed:
             self._outage_confirmed = False
             logger.info("[POWER] Red eléctrica restablecida antes del apagado de PC; sesión sigue interrumpida.")
+            self.power_restored.emit()
         return status
 
     @staticmethod

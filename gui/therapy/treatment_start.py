@@ -1,7 +1,7 @@
 import logging
 from PySide6.QtCore import QDateTime, QTimer
 
-from core.state_manager import TreatmentPhase
+from core.state_manager import GemmaState, TreatmentPhase
 from gui.components.floating_confirm import FloatingConfirmDialog
 from logic.start_checklist import missing_start_items
 from utilities.platform_runtime import safe_int
@@ -389,8 +389,11 @@ class TreatmentStart:
             self.window.update_led_bar_state()
         self.window.ktv_controller.resume_measurement()  # Reanudar medición de Kt/V
 
-    def _on_treatment_finished(self):
-        logger.info("Tratamiento FINALIZADO")
+    def _on_treatment_finished(self, interrupted: bool = False):
+        if not interrupted and getattr(self.window.state, "current_gemma_state", None) == GemmaState.PZ:
+            self.window.is_treatment_running = False
+            return
+        logger.info("Tratamiento %s", "INTERRUMPIDO" if interrupted else "FINALIZADO")
         self.window.is_treatment_running = False
         self.window.therapy_start_time = None
         self.window._heparin_auto_stop_latched = False
@@ -411,17 +414,23 @@ class TreatmentStart:
                     elapsed_s=float(self.window.treatment_controller.get_elapsed_seconds()),
                     uf_removed_liters=uf_rem_l,
                 )
-            self.window.register_treatment_session()
+            if interrupted:
+                self.window.register_treatment_session(completion_status="Interrumpida por corte de energía")
+            else:
+                self.window.register_treatment_session()
         except Exception as e:
             logger.error(f"Error generando reporte clínico al finalizar tratamiento: {e}")
+        summary_scr = getattr(self.window, "therapy_config_screen", None)
+        if interrupted and summary_scr is not None and hasattr(summary_scr, "freeze_summary"):
+            summary_scr.freeze_summary(interrupted=True)
         # 1. Guardar reporte Kt/V PRIMERO, antes de abortar (abort → reset_screen_data limpia ktv_records)
-        self.window.KTVScreen.save_final_report()
+        if not interrupted:
+            self.window.KTVScreen.save_final_report()
         # 2. Abortar medición en curso (puede disparar reset_screen_data, ya sin datos)
         self.window.ktv_controller.abort("Tratamiento finalizado")
         # 3. Limpiar pantalla KTV para próxima sesión conservando frecuencia configurada
         self.window.KTVScreen.reset_screen_data(preserve_frequency=True)
-        summary_scr = getattr(self.window, "therapy_config_screen", None)
-        if summary_scr is not None and hasattr(summary_scr, "freeze_summary"):
+        if not interrupted and summary_scr is not None and hasattr(summary_scr, "freeze_summary"):
             summary_scr.freeze_summary()
         if hasattr(self.window, "show_therapy_config_screen"):
             self.window.show_therapy_config_screen()

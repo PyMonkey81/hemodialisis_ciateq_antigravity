@@ -18,6 +18,8 @@ def sync_state_with_hardware(window):
     """Sincroniza el estado interno con el estado real del hardware (fuente de verdad)"""
     if not hasattr(window, "current_values"):
         return
+    if getattr(window.state, "power_outage_active", False) or getattr(window.state, "power_status_pending", False):
+        return
 
     status_code = safe_int(window.current_values.get("primingProcessStatus", 0), 0)
     treatment_mode = safe_int(window.current_values.get("treatmentModeSelection", 0), 0)

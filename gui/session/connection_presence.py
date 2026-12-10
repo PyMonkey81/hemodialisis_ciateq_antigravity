@@ -34,6 +34,8 @@ class ConnectionPresence:
                 state is not None
                 and hasattr(state, "set_gemma_state")
                 and getattr(state, "current_gemma_state", None) == GemmaState.PZ
+                and not getattr(state, "power_outage_active", False)
+                and not getattr(state, "power_status_pending", False)
             ):
                 state.set_gemma_state(GemmaState.A1, reason="Enlace serial conectado")
 
@@ -42,16 +44,13 @@ class ConnectionPresence:
 
             if hasattr(self.window, 'alarm_system') and self.window.alarm_system:
                 self.window.alarm_system.reset()
-            self.window.active_alarms.clear()
-
-            if hasattr(self.window, 'alarms_screen') and self.window.alarms_screen:
-                self.window.alarms_screen.reset_ui_state()
+            self.window._get_active_alarms().clear_monitored_alarms()
 
             self.window.refresh_treatment_selected()
             self.window._update_treatment_mode_label_state()
 
             # Solo mandamos al Home si NO estamos en área de servicio
-            if not is_in_service_area:
+            if not is_in_service_area and not getattr(state, "power_outage_active", False):
                 self.window.show_home_screen()
             else:
                 logger.info("Manteniendo pantalla de servicio tras conexión.")
@@ -60,18 +59,20 @@ class ConnectionPresence:
             logger.warning("Disabling UI elements for disconnected state.")
             state = getattr(self.window, "state", None)
             if state is not None and hasattr(state, "set_gemma_state"):
+                if (
+                    state.current_gemma_state != GemmaState.PZ
+                    and getattr(self.window, "power_monitor", None) is not None
+                ):
+                    state.power_status_pending = True
                 state.set_gemma_state(GemmaState.PZ, reason="Enlace serial desconectado")
 
             if hasattr(self.window, 'alarm_system') and self.window.alarm_system:
                 self.window.alarm_system.reset()
-            self.window.active_alarms.clear()
-
-            if hasattr(self.window, 'alarms_screen') and self.window.alarms_screen:
-                self.window.alarms_screen.reset_ui_state()
+            self.window._get_active_alarms().clear_monitored_alarms()
 
             self.window._update_treatment_mode_label_state()
 
-            if not is_in_service_area:
+            if not is_in_service_area and not getattr(state, "power_outage_active", False):
                 self.window.show_home_screen()
             else:
                 logger.info("Manteniendo pantalla de servicio tras desconexión (permitiendo configuración).")

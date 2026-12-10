@@ -80,6 +80,10 @@ class TreatmentController:
             logger.info("therapy_records_closed activa en PAUSED: start_treatment no hace nada")
             return False
 
+        if getattr(self.state, "current_gemma_state", None) == GemmaState.PZ:
+            logger.warning("Inicio bloqueado: equipo sin alimentación.")
+            self.main.show_error_message("No se puede iniciar terapia sin alimentación")
+            return False
         if getattr(self.state, "current_gemma_state", None) in (GemmaState.D1, GemmaState.D2):
             logger.warning("Inicio bloqueado: falla activa en estado GEMMA %s", self.state.current_gemma_state.code)
             self.main.show_error_message("No se puede iniciar terapia con falla activa")
@@ -257,7 +261,7 @@ class TreatmentController:
             self.main.show_error_message("Error al detener tratamiento")
             return False
 
-    def end_therapy(self):
+    def end_therapy(self, interrupted: bool = False):
         """Finaliza completamente la terapia Y el cebado"""
         try:
             # Detiene terapia y cebado
@@ -270,7 +274,8 @@ class TreatmentController:
                 self.bioz_urea_controller.send_command("STOP")
 
             # Limpia acumuladores
-            self._reset_session_counters(reset_total=True)
+            if not interrupted:
+                self._reset_session_counters(reset_total=True)
 
             # Limpiar banderas
             self.therapy_finished_by_time = False
@@ -285,8 +290,9 @@ class TreatmentController:
                 self.main.csv_logger.close()
                 self.main.csv_logger = None
 
-            self.main.show_info_message("Terapia finalizada")
-            logger.info("Terapia finalizada completamente")
+            if not interrupted:
+                self.main.show_info_message("Terapia finalizada")
+            logger.info("Terapia %s", "interrumpida" if interrupted else "finalizada completamente")
             return True
 
         except Exception as e:

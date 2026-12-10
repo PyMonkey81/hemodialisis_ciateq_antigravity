@@ -121,6 +121,10 @@ class TelemetryInlet:
         if tag == "treatmentModeSelection":
             self.window.refresh_treatment_selected()  # Llama al nuevo método para actualizar el label
             self.window._update_treatment_mode_label_state()
+            if getattr(self.window.state, "power_outage_active", False) or getattr(
+                self.window.state, "power_status_pending", False
+            ):
+                return
             try:
                 status_code = safe_int(self.window.current_values.get("primingProcessStatus", 0), 0)
                 treatment_mode = safe_int(value, 0)
@@ -171,6 +175,10 @@ class TelemetryInlet:
         # Manejo de primingProcessStatus (estado del proceso + horas de operación)
         # ────────────────────────────────────────────────────────────────
         if tag == "primingProcessStatus":
+            if getattr(self.window.state, "power_outage_active", False) or getattr(
+                self.window.state, "power_status_pending", False
+            ):
+                return
             try:
                 status_code = int(value)
             except (TypeError, ValueError):
@@ -225,9 +233,6 @@ class TelemetryInlet:
                     display_text = "TERAPIA\nFINALIZADA"
                     logger.info("Mostrando 'TERAPIA FINALIZADA' porque fue pausada por timeout")
 
-                self.window.current_process_status.setText(display_text)
-                self.window._update_header_during_filter_fill()
-
                 old_phase = self.window.state.current_phase  # ← Guardamos siempre el estado anterior
                 old_gemma = getattr(self.window.state, "current_gemma_state", None)
 
@@ -236,14 +241,17 @@ class TelemetryInlet:
                     if not (old_phase == TreatmentPhase.CLEANING and new_phase != TreatmentPhase.CLEANING):
                         reason = f"Hardware → {display_text}"
                         if new_gemma is not None and hasattr(self.window.state, "set_gemma_state"):
-                            self.window.state.set_gemma_state(
+                            transition_ok = self.window.state.set_gemma_state(
                                 new_gemma,
                                 reason=reason,
                                 substate=display_text,
                                 phase_override=new_phase,
                             )
                         else:
-                            self.window.state.set_phase(new_phase, reason)
+                            transition_ok = self.window.state.set_phase(new_phase, reason)
+                        if not transition_ok:
+                            logger.warning("Estado de hardware ignorado por transición GEMMA no permitida.")
+                            return
                         if hasattr(self.window, "screen_state_manager") and self.window.screen_state_manager is not None:
                             self.window.screen_state_manager.update_all_screens(new_phase)
 
@@ -269,6 +277,9 @@ class TelemetryInlet:
                                 # se limpia la sesión previa para evitar arrastre de tiempo.
                                 treatment_controller.prepare_new_treatment_session()
                                 self.window.current_treatment_start = None
+
+                self.window.current_process_status.setText(display_text)
+                self.window._update_header_during_filter_fill()
 
                 # === REGISTRO DE HISTORIAL AL FINALIZAR TRATAMIENTO ===
                 if new_phase == TreatmentPhase.IDLE and old_phase in (

@@ -10,6 +10,7 @@ from utilities.alarm_csv_logger import AlarmCsvLogger, map_phase_label
 logger = logging.getLogger(__name__)
 
 CRITICAL_ALARM_LEVELS = {"CRITICA", "CRÍTICA", "CRITICAL", "ALTA", "HIGH"}
+POWER_OUTAGE_ALARM = "CORTE DE ENERGÍA"
 
 
 class ActiveAlarms:
@@ -63,9 +64,7 @@ class ActiveAlarms:
         """
         logger.info("Actualizando configuración del sistema de alarmas desde HMI (Recarga Solicitada).")
         # 1. Limpieza forzada de la interfaz
-        self.window.active_alarms.clear()
-        if hasattr(self.window, 'alarms_screen') and self.window.alarms_screen:
-            self.window.alarms_screen.reset_ui_state()
+        self.clear_monitored_alarms()
 
         # 2. Recargar motor de alarmas
         self.window.alarm_system.reload_configuration()
@@ -73,6 +72,29 @@ class ActiveAlarms:
         # 3. Refrescar interfaz visual
         self.window.refresh_alarms_label()
         self.window.update_led_bar_state()
+
+    def set_power_outage_alarm(self, active: bool):
+        level = self.window.config_manager.get_severity("dialyWaterTankFull")
+        alarm_system = self.window.alarm_system
+        if alarm_system is not None:
+            alarm_system.alarm_changed.emit(-1, active, 0.0, POWER_OUTAGE_ALARM, level, None)
+        else:
+            self.handle_alarm(-1, active, 0.0, POWER_OUTAGE_ALARM, level, None)
+            screen = getattr(self.window, "alarms_screen", None)
+            if screen:
+                screen.on_alarm_changed(-1, active, 0.0, POWER_OUTAGE_ALARM, level, None)
+
+    def clear_monitored_alarms(self):
+        preserved = [
+            alarm for alarm in self.window.active_alarms
+            if alarm[0] == POWER_OUTAGE_ALARM and getattr(self.window.state, "power_outage_active", False)
+        ]
+        self.window.active_alarms[:] = preserved
+        screen = getattr(self.window, "alarms_screen", None)
+        if screen:
+            screen.reset_ui_state()
+            for name, value, level in preserved:
+                screen.on_alarm_changed(-1, True, value, name, level, None)
 
     def _log_alarm_edge(self, estado: str, idx, value, name, level, limits) -> None:
         """Registra en CSV únicamente el flanco de entrada/salida de active_alarms."""
@@ -141,6 +163,8 @@ class ActiveAlarms:
         """Sincroniza la familia D de GEMMA cuando hay alarmas críticas activas."""
         state = getattr(self.window, "state", None)
         if state is None or not hasattr(state, "set_gemma_state"):
+            return
+        if state.current_gemma_state == GemmaState.PZ:
             return
 
         level_upper = str(level).strip().upper()

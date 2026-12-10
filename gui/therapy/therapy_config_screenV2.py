@@ -64,6 +64,7 @@ class TherapyConfigScreen(QWidget):
         self.status_code = 0.0
         self._field_labels = []
         self._frozen_summary = None
+        self._summary_interrupted = False
 
         self.setup_ui()
         try:
@@ -251,8 +252,9 @@ class TherapyConfigScreen(QWidget):
             lbl_val.setStyleSheet(val_style)
 
         if hasattr(self, "lbl_completed_banner"):
+            banner_color = "#b45309" if self._summary_interrupted else "#16a34a"
             self.lbl_completed_banner.setStyleSheet(
-                "background-color: #16a34a; color: #ffffff; font-size: 20px; font-weight: bold; "
+                f"background-color: {banner_color}; color: #ffffff; font-size: 20px; font-weight: bold; "
                 "border-radius: 10px; padding: 10px 16px;"
             )
         if hasattr(self, "lbl_manual_return_note"):
@@ -474,8 +476,17 @@ class TherapyConfigScreen(QWidget):
         if hasattr(self, 'parent_window') and hasattr(self.parent_window, 'state'):
             self.update_state(self.parent_window.state.current_phase)
 
-    def freeze_summary(self, elapsed_seconds: int | None = None, end_time_str: str | None = None):
+    def freeze_summary(
+        self, elapsed_seconds: int | None = None, end_time_str: str | None = None, interrupted: bool = False
+    ):
         """Congela los 14 datos del resumen al concluir la terapia."""
+        if self._frozen_summary is not None and not interrupted:
+            return
+        self._summary_interrupted = interrupted
+        self.lbl_completed_banner.setText(
+            "Sesión interrumpida por corte de energía" if interrupted else "Terapia concluida correctamente"
+        )
+        self._apply_theme_styles()
         if self._frozen_summary is not None:
             return
         snapshot = self._compute_summary_values(
@@ -489,6 +500,9 @@ class TherapyConfigScreen(QWidget):
     def unfreeze_summary(self):
         """Libera el resumen congelado al iniciar una nueva sesión."""
         self._frozen_summary = None
+        self._summary_interrupted = False
+        self.lbl_completed_banner.setText("Terapia concluida correctamente")
+        self._apply_theme_styles()
         if hasattr(self, "lbl_completed_banner"):
             self.lbl_completed_banner.setVisible(False)
         if hasattr(self, "btn_start_disinfection"):
@@ -619,6 +633,8 @@ class TherapyConfigScreen(QWidget):
             self.lbl_completed_banner.setVisible(is_finished)
         if hasattr(self, "btn_start_disinfection"):
             self.btn_start_disinfection.setVisible(is_finished)
+            gemma = getattr(getattr(self.parent_window, "state", None), "current_gemma_state", None)
+            self.btn_start_disinfection.setEnabled(getattr(gemma, "code", None) != "PZ")
         if hasattr(self, "lbl_manual_return_note"):
             self.lbl_manual_return_note.setVisible(is_finished)
 

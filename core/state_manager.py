@@ -109,6 +109,9 @@ class AppStateManager(QObject):
         self.current_gemma_state: GemmaState = GemmaState.A1
         self.current_substate: str = "ESPERA"
         self.current_phase: TreatmentPhase = TreatmentPhase.IDLE
+        self.power_outage_active = False
+        self.power_status_pending = False
+        self.previous_gemma_before_pz: Optional[GemmaState] = None
         self.therapy_start_time: Optional[datetime] = None
         self.last_state_change = datetime.now()
         self.state_history: list = []
@@ -131,6 +134,14 @@ class AppStateManager(QObject):
         """Cambia el estado GEMMA de forma segura y sincroniza TreatmentPhase."""
         derived_phase = phase_override or GEMMA_TO_PHASE.get(new_gemma, TreatmentPhase.IDLE)
 
+        if (
+            (self.power_outage_active or self.power_status_pending)
+            and self.current_gemma_state == GemmaState.PZ
+            and new_gemma != GemmaState.PZ
+        ):
+            logger.warning("[GEMMA] Salida de PZ bloqueada por estado de alimentación pendiente.")
+            return False
+
         if self.current_gemma_state == new_gemma and self.current_phase == derived_phase:
             if substate:
                 self.current_substate = substate
@@ -146,6 +157,10 @@ class AppStateManager(QObject):
         old_gemma = self.current_gemma_state
         old_phase = self.current_phase
 
+        if new_gemma == GemmaState.PZ and old_gemma != GemmaState.PZ:
+            self.previous_gemma_before_pz = old_gemma
+        elif old_gemma == GemmaState.PZ and new_gemma != GemmaState.PZ:
+            self.previous_gemma_before_pz = None
         self.current_gemma_state = new_gemma
         self.current_substate = substate or new_gemma.description
         self.current_phase = derived_phase

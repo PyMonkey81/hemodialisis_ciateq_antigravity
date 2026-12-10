@@ -470,6 +470,8 @@ class HemodialysisHMI(QMainWindow):
         from utilities.power_monitor import PowerMonitor
         self.power_monitor = PowerMonitor(self)
         self.power_monitor.power_outage_confirmed.connect(self._on_power_outage_confirmed)
+        self.power_monitor.power_restored.connect(self._on_power_restored)
+        self.power_monitor.power_status_sampled.connect(self._on_power_status_sampled)
         self.power_monitor.pc_shutdown_requested.connect(self._on_power_shutdown_requested)
         self.power_monitor.start()
         QTimer.singleShot(2500, self._run_startup_device_selftest)
@@ -1190,8 +1192,8 @@ class HemodialysisHMI(QMainWindow):
     def _validate_session(self, start_time: QDateTime, end_time: QDateTime) -> bool:
         return self._get_session_recorder()._validate_session(start_time, end_time)
 
-    def register_treatment_session(self):
-        return self._get_session_recorder().register_treatment_session()
+    def register_treatment_session(self, completion_status: str = "Completada"):
+        return self._get_session_recorder().register_treatment_session(completion_status=completion_status)
 
     def build_current_clinical_report(
         self,
@@ -1237,17 +1239,73 @@ class HemodialysisHMI(QMainWindow):
         run_startup_self_test(self)
 
     def _on_power_outage_confirmed(self):
-        """Interrumpe la sesión tras 5 s en batería usando el flujo de Detener terapia."""
-        logger.warning("[POWER] Ejecutando interrupción de sesión por corte de energía.")
-        self.is_treatment_running = False
-        self._get_main_shell().execute_end_therapy(show_summary=True)
-        state = getattr(self, "state", None)
-        gemma = getattr(state, "current_gemma_state", None) if state is not None else None
-        if gemma is not None and gemma.code in ("F1", "D3", "A3", "F2", "A2"):
-            state.set_gemma_state(GemmaState.A4, reason="Corte de energía")
-        self.show_ack_alert(
-            "Corte de energía. Bombas y calentamiento detenidos. La sesión queda interrumpida."
-        )
+        """Pasa a PZ y registra una interrupción solo si había terapia activa."""
+        state = self.state
+        current = state.current_gemma_state
+        previous = state.previous_gemma_before_pz if current == GemmaState.PZ else current
+        if state.power_outage_active:
+            return
+        if not state.is_valid_gemma_transition(current, GemmaState.PZ):
+            logger.error("[POWER] No está permitida la transición de %s a PZ.", current.code)
+            return
+
+        interrupted = previous in (GemmaState.F1, GemmaState.D3, GemmaState.A3)
+        previous_phase = state.current_phase
+        state.power_outage_active = True
+        state.power_status_pending = False
+        if interrupted:
+            self.treatment_controller.end_therapy(interrupted=True)
+            try:
+                self.ktv_controller.finalize_delivered_dose()
+                self.KTVScreen.save_final_report()
+            except Exception:
+                logger.exception("[POWER] Error al guardar Kt/V antes de entrar en PZ.")
+        if not state.set_gemma_state(GemmaState.PZ, reason="Corte de energía"):
+            state.power_outage_active = False
+            logger.error("[POWER] No se pudo entrar en PZ por corte de energía.")
+            return
+        if state.current_phase == previous_phase:
+            self.screen_state_manager.update_all_screens(state.current_phase)
+        self._get_active_alarms().set_power_outage_alarm(True)
+        if interrupted:
+            self._get_treatment_start()._on_treatment_finished(interrupted=True)
+            self.treatment_controller._reset_session_counters(reset_total=True)
+            self._update_therapy_time_displays()
+            self._update_treatment_mode_label_state()
+            self._reset_filter_fill_flags()
+
+    def _on_power_restored(self):
+        state = self.state
+        if not state.power_outage_active:
+            return
+        state.power_outage_active = False
+        if state.current_gemma_state == GemmaState.PZ and not state.set_gemma_state(
+            GemmaState.A1, reason="Red eléctrica restablecida"
+        ):
+            state.power_outage_active = True
+            logger.error("[POWER] No se pudo salir de PZ al restablecerse la red.")
+            return
+        self.screen_state_manager.update_all_screens(state.current_phase)
+        self._get_active_alarms().set_power_outage_alarm(False)
+
+    def _on_power_status_sampled(self, status):
+        state = self.state
+        if (
+            not state.power_status_pending
+            or status.on_battery is True
+            or (status.on_battery is None and self.power_monitor._last_known_on_battery is True)
+        ):
+            return
+        state.power_status_pending = False
+        serial = self.serial_comm
+        if (
+            not state.power_outage_active
+            and state.current_gemma_state == GemmaState.PZ
+            and serial is not None
+            and serial.is_connected
+            and state.set_gemma_state(GemmaState.A1, reason="Enlace serial conectado")
+        ):
+            self.screen_state_manager.update_all_screens(state.current_phase)
 
     def _on_power_shutdown_requested(self):
         """Cierra comunicación serial/periféricos y apaga la PC tras 60 s o batería < 25 %."""
