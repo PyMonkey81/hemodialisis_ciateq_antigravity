@@ -135,9 +135,15 @@ class NibpCoordinator:
             loaded = {}
         config = {**NIBP_DEFAULT_CONFIG, **loaded}
         self.window.nibp.update_config(config.get("port", "Auto"), config.get("enabled", False))
+        if hasattr(self.window, "dialysis_screen") and hasattr(self.window.dialysis_screen, "set_nibp_available"):
+            self.window.dialysis_screen.set_nibp_available(
+                bool(config.get("enabled", False)) and bool(getattr(self.window.nibp, "is_connected", False))
+            )
 
     def _on_nibp_connected_changed(self, connected: bool, port: str):
         logger.info(f"[NIBP] connected_changed: conectado={connected} | puerto={port} | NIBP2020 UP")
+        if hasattr(self.window, "dialysis_screen") and hasattr(self.window.dialysis_screen, "set_nibp_available"):
+            self.window.dialysis_screen.set_nibp_available(bool(connected))
 
     def _on_nibp_error_message(self, error_code: str, error_text: str):
         logger.warning(f"[NIBP] {error_code}: {error_text}")

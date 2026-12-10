@@ -307,9 +307,15 @@ class KTVScreen(QWidget):
         return 0
 
     def refresh_frequency_display(self):
+        bioz_ok, bioz_reason = self._is_bioz_available()
         freq = self._get_controller_frequency_minutes()
         tokens = ThemeManager.get_tokens()
-        if freq == 15:
+        if not bioz_ok:
+            if "deshabilitado" in bioz_reason.lower():
+                status_text, color, badge = (bioz_reason, "#94a3b8", "● Deshabilitado")
+            else:
+                status_text, color, badge = (bioz_reason, "#ef4444", "● Sin conexión")
+        elif freq == 15:
             status_text, color, badge = ("Habilitado, cada 15 min", "#22c55e", "● 15 min")
         elif freq == 30:
             status_text, color, badge = ("Habilitado, cada 30 min", "#3b82f6", "● 30 min")

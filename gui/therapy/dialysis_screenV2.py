@@ -824,6 +824,7 @@ class DialysisScreen(QWidget):
             btn.setStyleSheet(self._button_style(bg, btn.isEnabled()))
 
         self._update_blood_pump_button_state()
+        self.set_nibp_available(self._is_nibp_available())
 
     def update_values(self, new_values: dict):
         """Update all displayed values."""
@@ -877,6 +878,7 @@ class DialysisScreen(QWidget):
             self.update_state(self.parent_window.state.current_phase)
         else:
             self._update_blood_pump_button_state()
+        self.set_nibp_available(self._is_nibp_available())
         self._refresh_conductivity_profile_button()
         self._refresh_uf_profile_button()
 
@@ -948,9 +950,28 @@ class DialysisScreen(QWidget):
             if hasattr(self.parent_window, "_on_nibp_measure_requested_for_history"):
                 self.parent_window._on_nibp_measure_requested_for_history()
 
+    def _is_nibp_available(self) -> bool:
+        if not self.parent_window:
+            return False
+        nibp = getattr(self.parent_window, "nibp", None)
+        if nibp is None:
+            return False
+        enabled = bool(getattr(nibp, "_is_enabled", True))
+        connected = bool(getattr(nibp, "is_connected", False))
+        return enabled and connected
+
+    def set_nibp_available(self, available: bool):
+        gemma_state = getattr(getattr(self.parent_window, "state", None), "current_gemma_state", None)
+        code = getattr(gemma_state, "code", None)
+        effective = bool(available) and code not in ("PZ", "F3", "D1", "D2", "A5")
+        if hasattr(self, "btn_nibp_measure") and self.btn_nibp_measure is not None:
+            self.btn_nibp_measure.setEnabled(effective)
+        if hasattr(self, "btn_nibp_config") and self.btn_nibp_config is not None:
+            self.btn_nibp_config.setEnabled(effective)
+
     def set_nibp_measure_enabled(self, enabled: bool):
         if hasattr(self, "btn_nibp_measure") and self.btn_nibp_measure is not None:
-            self.btn_nibp_measure.setEnabled(enabled)
+            self.btn_nibp_measure.setEnabled(bool(enabled) and self._is_nibp_available())
 
     def update_nibp_error(self, error_code: str, error_text: str):
         if error_code == "M15" and "fallo repetido" in error_text:
@@ -1723,6 +1744,7 @@ class DialysisScreen(QWidget):
             end_enabled = False
         self._set_end_therapy_button_enabled(end_enabled)
         self._update_blood_pump_button_state()
+        self.set_nibp_available(self._is_nibp_available())
 
     def update_gemma_state(self, gemma_state):
         """Aplica restricciones específicas de GEMMA (D1/D2/A5/PZ/F4/D3)."""
@@ -1744,3 +1766,4 @@ class DialysisScreen(QWidget):
         elif code in ("D1", "D2", "F4", "PZ", "F3"):
             self._set_end_therapy_button_enabled(False)
         self._update_blood_pump_button_state()
+        self.set_nibp_available(self._is_nibp_available())
