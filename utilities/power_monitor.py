@@ -15,6 +15,24 @@ from PySide6.QtCore import QObject, QTimer, Signal
 
 logger = logging.getLogger(__name__)
 
+_BATTERY_POWER_ON_LINE = 0x00000001
+_BATTERY_DISCHARGING = 0x00000002
+_BATTERY_UNKNOWN_CAPACITY = 0xFFFFFFFF
+
+_DIGCF_PRESENT = 0x00000002
+_DIGCF_DEVICEINTERFACE = 0x00000010
+
+_GENERIC_READ = 0x80000000
+_GENERIC_WRITE = 0x40000000
+_FILE_SHARE_READ = 0x00000001
+_FILE_SHARE_WRITE = 0x00000002
+_OPEN_EXISTING = 3
+_FILE_ATTRIBUTE_NORMAL = 0x00000080
+
+_IOCTL_BATTERY_QUERY_TAG = 0x00294040
+_IOCTL_BATTERY_QUERY_INFORMATION = 0x00294044
+_IOCTL_BATTERY_QUERY_STATUS = 0x0029404C
+
 
 @dataclass(frozen=True)
 class PowerStatus:
@@ -23,41 +41,250 @@ class PowerStatus:
     on_battery: Optional[bool]  # True = batería, False = red eléctrica, None = desconocido
     battery_percent: Optional[int]  # 0..100 o None si desconocido
     source: str
+    power_state: Optional[int] = None
 
 
-class _SystemPowerStatus(ctypes.Structure):
+class _GUID(ctypes.Structure):
     _fields_ = [
-        ("ACLineStatus", ctypes.c_ubyte),
-        ("BatteryFlag", ctypes.c_ubyte),
-        ("BatteryLifePercent", ctypes.c_ubyte),
-        ("SystemStatusFlag", ctypes.c_ubyte),
-        ("BatteryLifeTime", ctypes.c_ulong),
-        ("BatteryFullLifeTime", ctypes.c_ulong),
+        ("Data1", ctypes.c_uint32),
+        ("Data2", ctypes.c_uint16),
+        ("Data3", ctypes.c_uint16),
+        ("Data4", ctypes.c_ubyte * 8),
+    ]
+
+
+class _SP_DEVICE_INTERFACE_DATA(ctypes.Structure):
+    _fields_ = [
+        ("cbSize", ctypes.c_uint32),
+        ("InterfaceClassGuid", _GUID),
+        ("Flags", ctypes.c_uint32),
+        ("Reserved", ctypes.c_size_t),
+    ]
+
+
+class _BATTERY_QUERY_INFORMATION(ctypes.Structure):
+    _fields_ = [
+        ("BatteryTag", ctypes.c_uint32),
+        ("InformationLevel", ctypes.c_int32),
+        ("AtRate", ctypes.c_int32),
+    ]
+
+
+class _BATTERY_INFORMATION(ctypes.Structure):
+    _fields_ = [
+        ("Capabilities", ctypes.c_uint32),
+        ("Technology", ctypes.c_ubyte),
+        ("Reserved", ctypes.c_ubyte * 3),
+        ("Chemistry", ctypes.c_ubyte * 4),
+        ("DesignedCapacity", ctypes.c_uint32),
+        ("FullChargedCapacity", ctypes.c_uint32),
+        ("DefaultAlert1", ctypes.c_uint32),
+        ("DefaultAlert2", ctypes.c_uint32),
+        ("CriticalBias", ctypes.c_uint32),
+        ("CycleCount", ctypes.c_uint32),
+    ]
+
+
+class _BATTERY_WAIT_STATUS(ctypes.Structure):
+    _fields_ = [
+        ("BatteryTag", ctypes.c_uint32),
+        ("Timeout", ctypes.c_uint32),
+        ("PowerState", ctypes.c_uint32),
+        ("LowCapacity", ctypes.c_uint32),
+        ("HighCapacity", ctypes.c_uint32),
+    ]
+
+
+class _BATTERY_STATUS(ctypes.Structure):
+    _fields_ = [
+        ("PowerState", ctypes.c_uint32),
+        ("Capacity", ctypes.c_uint32),
+        ("Voltage", ctypes.c_uint32),
+        ("Rate", ctypes.c_int32),
     ]
 
 
 def _read_windows_power_status() -> PowerStatus:
-    status = _SystemPowerStatus()
+    """Lee el estado de batería HID/UPS vía SetupDi + IOCTL_BATTERY_QUERY_TAG/STATUS."""
     try:
-        ok = ctypes.windll.kernel32.GetSystemPowerStatus(ctypes.byref(status))
+        setupapi = ctypes.windll.setupapi
+        kernel32 = ctypes.windll.kernel32
     except Exception as exc:
-        logger.debug("GetSystemPowerStatus falló: %s", exc)
+        logger.debug("No se pudo cargar setupapi/kernel32: %s", exc)
         return PowerStatus(None, None, "windows")
 
-    if not ok:
-        return PowerStatus(None, None, "windows")
+    setupapi.SetupDiGetClassDevsW.restype = ctypes.c_void_p
+    setupapi.SetupDiGetClassDevsW.argtypes = [
+        ctypes.POINTER(_GUID),
+        ctypes.c_wchar_p,
+        ctypes.c_void_p,
+        ctypes.c_uint32,
+    ]
+    setupapi.SetupDiDestroyDeviceInfoList.argtypes = [ctypes.c_void_p]
+    setupapi.SetupDiEnumDeviceInterfaces.argtypes = [
+        ctypes.c_void_p,
+        ctypes.c_void_p,
+        ctypes.POINTER(_GUID),
+        ctypes.c_uint32,
+        ctypes.POINTER(_SP_DEVICE_INTERFACE_DATA),
+    ]
+    setupapi.SetupDiGetDeviceInterfaceDetailW.argtypes = [
+        ctypes.c_void_p,
+        ctypes.POINTER(_SP_DEVICE_INTERFACE_DATA),
+        ctypes.c_void_p,
+        ctypes.c_uint32,
+        ctypes.POINTER(ctypes.c_uint32),
+        ctypes.c_void_p,
+    ]
+    kernel32.CreateFileW.restype = ctypes.c_void_p
+    kernel32.CreateFileW.argtypes = [
+        ctypes.c_wchar_p,
+        ctypes.c_uint32,
+        ctypes.c_uint32,
+        ctypes.c_void_p,
+        ctypes.c_uint32,
+        ctypes.c_uint32,
+        ctypes.c_void_p,
+    ]
+    kernel32.DeviceIoControl.argtypes = [
+        ctypes.c_void_p,
+        ctypes.c_uint32,
+        ctypes.c_void_p,
+        ctypes.c_uint32,
+        ctypes.c_void_p,
+        ctypes.c_uint32,
+        ctypes.POINTER(ctypes.c_uint32),
+        ctypes.c_void_p,
+    ]
+    kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
 
-    if status.ACLineStatus == 0:
-        on_battery: Optional[bool] = True
-    elif status.ACLineStatus == 1:
-        on_battery = False
-    else:
-        on_battery = None
-
-    pct: Optional[int] = (
-        int(status.BatteryLifePercent) if 0 <= status.BatteryLifePercent <= 100 else None
+    # GUID_DEVINTERFACE_BATTERY: {72631e54-78a4-11d0-bcf7-00aa00b7b32a}
+    batt_guid = _GUID(
+        0x72631E54,
+        0x78A4,
+        0x11D0,
+        (ctypes.c_ubyte * 8)(0xBC, 0xF7, 0x00, 0xAA, 0x00, 0xB7, 0xB3, 0x2A),
     )
-    return PowerStatus(on_battery=on_battery, battery_percent=pct, source="windows")
+
+    invalid_handle = ctypes.c_void_p(-1).value
+    hdev = setupapi.SetupDiGetClassDevsW(
+        ctypes.byref(batt_guid),
+        None,
+        None,
+        _DIGCF_PRESENT | _DIGCF_DEVICEINTERFACE,
+    )
+    if not hdev or hdev == invalid_handle:
+        return PowerStatus(None, None, "windows")
+
+    detail_cb_size = 8 if ctypes.sizeof(ctypes.c_void_p) == 8 else 6
+    try:
+        index = 0
+        while True:
+            if_data = _SP_DEVICE_INTERFACE_DATA()
+            if_data.cbSize = ctypes.sizeof(_SP_DEVICE_INTERFACE_DATA)
+            ok = setupapi.SetupDiEnumDeviceInterfaces(
+                hdev, None, ctypes.byref(batt_guid), index, ctypes.byref(if_data)
+            )
+            if not ok:
+                break
+            index += 1
+
+            req_size = ctypes.c_uint32(0)
+            setupapi.SetupDiGetDeviceInterfaceDetailW(
+                hdev, ctypes.byref(if_data), None, 0, ctypes.byref(req_size), None
+            )
+            if req_size.value <= 4:
+                continue
+
+            buf = ctypes.create_string_buffer(req_size.value)
+            ctypes.cast(buf, ctypes.POINTER(ctypes.c_uint32))[0] = detail_cb_size
+            if not setupapi.SetupDiGetDeviceInterfaceDetailW(
+                hdev,
+                ctypes.byref(if_data),
+                buf,
+                req_size.value,
+                ctypes.byref(req_size),
+                None,
+            ):
+                continue
+
+            dev_path = ctypes.wstring_at(ctypes.addressof(buf) + 4)
+            handle = kernel32.CreateFileW(
+                dev_path,
+                _GENERIC_READ | _GENERIC_WRITE,
+                _FILE_SHARE_READ | _FILE_SHARE_WRITE,
+                None,
+                _OPEN_EXISTING,
+                _FILE_ATTRIBUTE_NORMAL,
+                None,
+            )
+            if not handle or handle == invalid_handle:
+                continue
+
+            try:
+                wait_zero = ctypes.c_uint32(0)
+                battery_tag = ctypes.c_uint32(0)
+                bytes_ret = ctypes.c_uint32(0)
+                if not kernel32.DeviceIoControl(
+                    handle,
+                    _IOCTL_BATTERY_QUERY_TAG,
+                    ctypes.byref(wait_zero),
+                    ctypes.sizeof(wait_zero),
+                    ctypes.byref(battery_tag),
+                    ctypes.sizeof(battery_tag),
+                    ctypes.byref(bytes_ret),
+                    None,
+                ) or battery_tag.value == 0:
+                    continue
+
+                bqi = _BATTERY_QUERY_INFORMATION(BatteryTag=battery_tag.value, InformationLevel=0, AtRate=0)
+                binfo = _BATTERY_INFORMATION()
+                designed_cap = 0
+                if kernel32.DeviceIoControl(
+                    handle,
+                    _IOCTL_BATTERY_QUERY_INFORMATION,
+                    ctypes.byref(bqi),
+                    ctypes.sizeof(bqi),
+                    ctypes.byref(binfo),
+                    ctypes.sizeof(binfo),
+                    ctypes.byref(bytes_ret),
+                    None,
+                ):
+                    designed_cap = int(binfo.DesignedCapacity or binfo.FullChargedCapacity or 0)
+
+                bws = _BATTERY_WAIT_STATUS(BatteryTag=battery_tag.value)
+                bstat = _BATTERY_STATUS()
+                if not kernel32.DeviceIoControl(
+                    handle,
+                    _IOCTL_BATTERY_QUERY_STATUS,
+                    ctypes.byref(bws),
+                    ctypes.sizeof(bws),
+                    ctypes.byref(bstat),
+                    ctypes.sizeof(bstat),
+                    ctypes.byref(bytes_ret),
+                    None,
+                ):
+                    continue
+
+                pstate = int(bstat.PowerState)
+                on_battery = bool(pstate & _BATTERY_DISCHARGING) or not bool(pstate & _BATTERY_POWER_ON_LINE)
+
+                pct: Optional[int] = None
+                if designed_cap > 0 and bstat.Capacity != _BATTERY_UNKNOWN_CAPACITY:
+                    pct = max(0, min(100, int(round((bstat.Capacity / designed_cap) * 100.0))))
+
+                return PowerStatus(
+                    on_battery=on_battery,
+                    battery_percent=pct,
+                    source="windows",
+                    power_state=pstate,
+                )
+            finally:
+                kernel32.CloseHandle(handle)
+    finally:
+        setupapi.SetupDiDestroyDeviceInfoList(hdev)
+
+    return PowerStatus(None, None, "windows")
 
 
 def _read_sysfs_text(path: Path) -> Optional[str]:
@@ -146,6 +373,7 @@ class PowerMonitor(QObject):
         self._outage_confirmed = False
         self._shutdown_triggered = False
         self._unknown_logged = False
+        self._last_known_on_battery: Optional[bool] = None
 
     def start(self) -> None:
         """Inicia el monitoreo periódico de energía."""
@@ -173,6 +401,18 @@ class PowerMonitor(QObject):
                 )
             self._battery_since = None
             return status
+
+        if status.on_battery != self._last_known_on_battery:
+            self._last_known_on_battery = status.on_battery
+            self._unknown_logged = False
+            label = "batería" if status.on_battery else "red"
+            pstate_hex = f"0x{status.power_state:X}" if status.power_state is not None else "N/A"
+            logger.info(
+                "[POWER] %s (PowerState=%s, batería=%s%%)",
+                label,
+                pstate_hex,
+                status.battery_percent,
+            )
 
         if status.on_battery:
             if self._battery_since is None:
