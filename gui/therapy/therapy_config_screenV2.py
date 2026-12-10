@@ -697,11 +697,11 @@ class TherapyConfigScreen(QWidget):
   
 
     def _handle_uf_flow_input(self):
-        """Handle UF flow input (L/h → ml/min). Edición manual pisa un perfil UF activo (modo Sin perfil)."""
+        """Handle UF flow input (L/h → ml/min)."""
 
         # 1. Obtener el valor actual del widget para mostrarlo en el numpad
-        current_uf_ml_min = float(self.current_values.get("ultraFilterPumpSpeed", 0.0) or 0.0)
-        current_text = f"{current_uf_ml_min * 60.0 / 1000.0:g}" if current_uf_ml_min > 0 else "0"
+        current_uf_l_h = float(self.current_values.get("ultraFilterPumpSpeed", 0.0) or 0.0)
+        current_text = f"{current_uf_l_h:g}" if current_uf_l_h > 0 else "0"
 
         dialog = NumpadDialog(self, initial_value=current_text, title="Flujo UF (L/h)", step=0.1)
 
@@ -725,6 +725,17 @@ class TherapyConfigScreen(QWidget):
                         return
                     val_float = max(0.0, val_float)
 
+                    if self.parent_window and hasattr(self.parent_window, "set_uf_goal"):
+                        removed, remaining = self.parent_window.get_uf_recalculation_inputs()
+                        if remaining <= 0:
+                            self.parent_window.show_ack_alert("No queda tiempo de terapia para recalcular la UF.")
+                            return
+                        goal = round(removed + val_float * remaining / 60.0, 2)
+                        if not self.parent_window.set_uf_goal(goal, show_message=True):
+                            return
+                        if self.parent_window.is_uf_profile_active():
+                            return
+
                     # 3. Actualizar la interfaz inmediatamente
                     if hasattr(self.lbl_input_UF, 'setText'):
                         self.lbl_input_UF.setText(f"{val_float:.2f}")
@@ -732,12 +743,8 @@ class TherapyConfigScreen(QWidget):
                     # 4. Realizar el cálculo matemático con el número, NO con el texto
                     ml_min = convertir_litros_h_a_ml_min(val_float)
 
-                    # 5. Editar el numpad manualmente cancela un perfil UF activo (el usuario lo pisa a propósito).
-                    if self.parent_window and hasattr(self.parent_window, "is_uf_profile_active"):
-                        if self.parent_window.is_uf_profile_active():
-                            self.parent_window.disable_uf_profile(show_message=False)
-
                     # 6. Enviar al controlador
+                    self.current_values["ultraFilterPumpSpeed"] = val_float
                     self.on_user_input_setpoint("ultraFilterPumpSpeed", ml_min)
 
                     # 7. Bloquear actualización de lectura por 3 segundos para dar tiempo al PLC
@@ -809,9 +816,9 @@ class TherapyConfigScreen(QWidget):
             and hasattr(self.parent_window, "is_uf_profile_active")
             and hasattr(self.parent_window, "disable_uf_profile")
         ):
-            can_open, _msg = self.parent_window.can_configure_uf_profile()
-            if not can_open and self.parent_window.is_uf_profile_active():
-                self.parent_window.disable_uf_profile(show_message=True)
+            can_open, msg = self.parent_window.can_configure_uf_profile()
+            if not can_open:
+                self.parent_window.show_ack_alert(msg)
                 return
 
         if hasattr(self.parent_window, "show_uf_profile_screen"):

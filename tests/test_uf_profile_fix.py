@@ -13,6 +13,12 @@ Acceptance criteria:
 """
 
 import pytest
+from types import SimpleNamespace
+from unittest.mock import Mock, call
+
+from core.state_manager import TreatmentPhase
+from gui.therapy.profile_coordinator import ProfileCoordinator
+from logic.calculos import UF_MAX_ML_POR_MINUTO, convertir_litros_h_a_ml_min
 from logic.uf_profile import UFProfile, ProfileType, calculate_target_uf
 
 
@@ -187,6 +193,217 @@ class TestUFProfileLinearInterpolation:
 
         result = calculate_target_uf(profile, elapsed_min=90.0, therapy_duration_min=180)
         assert result is None
+
+
+@pytest.mark.parametrize("kind", [ProfileType.LINEAR, ProfileType.CUSTOM, ProfileType.STEP])
+def test_scaled_profile_area_and_remaining_shape(kind):
+    from logic.uf_profile import scale_uf_profile
+
+    profile = UFProfile(
+        enabled=True, profile_type=kind, start_uf=1.5, end_uf=0.5,
+        points=[1.5, 0.5, 1.5, 0.5, 1.5, 0.5],
+    )
+    plan = scale_uf_profile(profile, 60, 120, 60, 2.5)
+    samples = 12000
+    area = sum(plan.rate(60 + (i + 0.5) * 120 / samples) for i in range(samples)) * 2 / samples
+    assert area == pytest.approx(2.5, abs=1e-5)
+    revised = scale_uf_profile(profile, plan.start_min, plan.duration_min, 90, 3.0)
+    area = sum(revised.rate(90 + (i + 0.5) * 90 / samples) for i in range(samples)) * 1.5 / samples
+    assert area == pytest.approx(3.0, abs=1e-5)
+    assert revised.rate(90) / plan.rate(90) == pytest.approx(revised.scale / plan.scale)
+
+
+def test_scaled_profile_rejects_peak_over_four_and_zero_shape():
+    from logic.uf_profile import scale_uf_profile
+
+    profile = UFProfile(enabled=True, profile_type=ProfileType.LINEAR, start_uf=2, end_uf=0)
+    with pytest.raises(ValueError, match="4.00"):
+        scale_uf_profile(profile, 0, 60, 0, 2.1)
+    profile.start_uf = 0
+    with pytest.raises(ValueError, match="forma"):
+        scale_uf_profile(profile, 0, 60, 0, 1)
+
+
+def test_uf_profile_activation_rescale_and_sixty_minute_lock(monkeypatch):
+    elapsed = [60.0]
+    removed = [0.5]
+    window = SimpleNamespace(
+        state=SimpleNamespace(current_phase=TreatmentPhase.RUNNING),
+        treatment_controller=SimpleNamespace(get_elapsed_seconds=lambda: elapsed[0] * 60),
+        current_values={"uf_goal_liters": 3.0, "ultraFilterPumpSpeed": 1.0},
+        get_therapy_duration_minutes=lambda: 180,
+        get_remaining_therapy_minutes=lambda: 180 - elapsed[0],
+        get_uf_recalculation_inputs=lambda: (removed[0], 180 - elapsed[0]),
+        uf_profile=UFProfile(),
+        therapy_config_screen=SimpleNamespace(write_hold_off={}),
+        _write_setpoint=Mock(),
+        show_ack_alert=Mock(),
+        show_success_message=Mock(),
+        show_info_message=Mock(),
+        show_warning_message=Mock(),
+    )
+    monkeypatch.setattr("gui.therapy.profile_coordinator.save_uf_profile", lambda profile: True)
+    coordinator = ProfileCoordinator(window)
+    profile = UFProfile(enabled=True, profile_type=ProfileType.LINEAR, start_uf=1.5, end_uf=0.5)
+    assert coordinator.set_uf_profile(profile, show_message=True)
+    assert window.current_values["uf_goal_liters"] == 3.0
+    assert window.current_values["ultraFilterPumpSpeed"] == pytest.approx(1.88)
+    assert window._write_setpoint.call_args == call("ultraFilterPumpSpeed", convertir_litros_h_a_ml_min(1.88))
+    origin = coordinator._uf_plan.start_min
+
+    elapsed[0] = 75
+    window._last_uf_profile_write_ts = 0
+    coordinator._apply_uf_profile_from_state()
+    assert window.current_values["uf_goal_liters"] == 3.0
+    assert window.current_values["ultraFilterPumpSpeed"] == pytest.approx(1.72)
+
+    elapsed[0] = 90
+    removed[0] = 1.0
+    assert coordinator.set_uf_goal(4.0, show_message=True)
+    assert window.current_values["uf_goal_liters"] == 4.0
+    assert coordinator._uf_plan.start_min == origin
+    assert window.current_values["ultraFilterPumpSpeed"] == pytest.approx(2.86)
+
+    before_writes = window._write_setpoint.call_count
+    assert not coordinator.set_uf_goal(9.0, show_message=True)
+    assert window.current_values["uf_goal_liters"] == 4.0
+    assert window._write_setpoint.call_count == before_writes
+    assert "4.00" in window.show_ack_alert.call_args.args[0]
+
+    removed[0] = 4.0
+    window._last_uf_profile_write_ts = 0
+    coordinator._apply_uf_profile_from_state()
+    assert window.current_values["uf_goal_liters"] == 4.0
+    assert window.current_values["ultraFilterPumpSpeed"] == 0.0
+
+    elapsed[0] = 120
+    assert coordinator.can_configure_uf_profile()[0]
+    elapsed[0] = 121
+    assert not coordinator.set_uf_goal(3.0, show_message=True)
+    assert not coordinator.disable_uf_profile(show_message=True)
+    assert not coordinator.set_uf_profile(profile, show_message=True)
+    assert window.current_values["uf_goal_liters"] == 4.0
+    assert window.uf_profile.enabled
+    assert "60 minutos" in window.show_ack_alert.call_args.args[0]
+
+
+def test_profile_output_caps_firmware_rate_without_rounding_above_limit(monkeypatch):
+    window = SimpleNamespace(
+        state=SimpleNamespace(current_phase=TreatmentPhase.RUNNING),
+        treatment_controller=SimpleNamespace(get_elapsed_seconds=lambda: 0),
+        current_values={"uf_goal_liters": 4.0},
+        get_therapy_duration_minutes=lambda: 60,
+        get_remaining_therapy_minutes=lambda: 60,
+        get_uf_recalculation_inputs=lambda: (0.0, 60.0),
+        uf_profile=UFProfile(),
+        therapy_config_screen=SimpleNamespace(write_hold_off={}),
+        _write_setpoint=Mock(),
+        show_ack_alert=Mock(),
+    )
+    monkeypatch.setattr("gui.therapy.profile_coordinator.save_uf_profile", lambda profile: True)
+    coordinator = ProfileCoordinator(window)
+    assert coordinator.set_uf_profile(UFProfile(
+        enabled=True, profile_type=ProfileType.LINEAR, start_uf=1.0, end_uf=1.0
+    ))
+    assert window.current_values["ultraFilterPumpSpeed"] == 4.0
+    assert window._write_setpoint.call_args.args[1] <= UF_MAX_ML_POR_MINUTO
+
+
+def test_uf_screen_keeps_goal_and_rescales_with_pulse_volume(monkeypatch):
+    from PySide6.QtWidgets import QApplication, QWidget
+    from gui.therapy.dialysis_screenV2 import DialysisScreen
+    from logic.uf_volume import litros_removidos
+
+    app = QApplication.instance() or QApplication([])
+    parent = QWidget()
+    elapsed = [60.0]
+    parent.state = SimpleNamespace(current_phase=TreatmentPhase.RUNNING)
+    parent.treatment_controller = SimpleNamespace(get_elapsed_seconds=lambda: elapsed[0] * 60)
+    parent.current_values = {
+        "uf_goal_liters": 3.0, "ultraFilterPumpSpeed": 1.0, "ultraFilterCycleCount": 531,
+    }
+    parent.get_therapy_duration_minutes = lambda: 180
+    parent.get_remaining_therapy_minutes = lambda: 180 - elapsed[0]
+    parent.get_uf_recalculation_inputs = lambda: (
+        litros_removidos(parent.current_values["ultraFilterCycleCount"]), 180 - elapsed[0]
+    )
+    parent.uf_profile = UFProfile()
+    parent.therapy_config_screen = SimpleNamespace(write_hold_off={})
+    parent._write_setpoint = Mock()
+    parent.show_ack_alert = Mock()
+    parent.show_warning_message = Mock()
+    coordinator = ProfileCoordinator(parent)
+    parent.is_uf_profile_active = coordinator.is_uf_profile_active
+    parent.set_uf_goal = coordinator.set_uf_goal
+    monkeypatch.setattr("gui.therapy.profile_coordinator.save_uf_profile", lambda profile: True)
+    screen = DialysisScreen(parent, values_dict=parent.current_values)
+    parent.dialysis_screen = screen
+    screen.request_setpoint_change.connect(parent._write_setpoint)
+    assert coordinator.set_uf_profile(UFProfile(
+        enabled=True, profile_type=ProfileType.LINEAR, start_uf=1.5, end_uf=0.5
+    ))
+    screen.update_values(parent.current_values)
+    assert screen.uf_goal_val.text() == "3.00"
+    assert screen.uf_rate_val.text() == "1.88 L/hora"
+
+    class Numpad:
+        value = 4.0
+        def __init__(self, *args, **kwargs):
+            pass
+        def exec(self):
+            return True
+        def get_value(self):
+            return self.value
+
+    monkeypatch.setattr("gui.therapy.dialysis_screenV2.NumpadDialog", Numpad)
+    elapsed[0] = 90
+    parent.current_values["ultraFilterCycleCount"] = 1062
+    screen._open_uf_goal_numpad()
+    assert screen.uf_goal_val.text() == "4.00"
+    assert screen.uf_rate_val.text() == "2.86 L/hora"
+    assert coordinator._uf_plan.start_min == 60
+    elapsed[0] = 121
+    Numpad.value = 3.0
+    screen._open_uf_goal_numpad()
+    assert parent.current_values["uf_goal_liters"] == 4.0
+    parent.show_ack_alert.assert_called()
+    elapsed[0] = 90
+    Numpad.value = 1.5
+    screen._open_uf_rate_numpad()
+    assert parent.current_values["uf_goal_liters"] == 3.25
+    assert screen.uf_goal_val.text() == "3.25"
+    assert screen.uf_rate_val.text() == "2.14 L/hora"
+    assert coordinator.disable_uf_profile()
+    Numpad.value = 1.0
+    screen._open_uf_rate_numpad()
+    assert parent.current_values["uf_goal_liters"] == 2.5
+    assert parent.current_values["ultraFilterPumpSpeed"] == 1.0
+    assert parent._write_setpoint.call_args == call("ultraFilterPumpSpeed", 16.7)
+    assert app is not None
+
+
+def test_patient_selection_derives_goal_from_weights_and_respects_rejection():
+    from gui.therapy.patient_config_screen import PatientConfigScreen
+
+    parent = SimpleNamespace(set_uf_goal=Mock(return_value=False))
+    screen = SimpleNamespace(
+        parent_window=parent,
+        patients_db={"P": {
+            "patient_pre_weight_kg": 72.0,
+            "patient_dry_weight_kg": 68.0,
+            "uf_goal_liters": 9.0,
+        }},
+        current_values={"uf_goal_liters": 3.0},
+        _populate_form=Mock(),
+        _set_form_editable=Mock(),
+        btn_delete=Mock(),
+        btn_save=Mock(),
+    )
+    item = SimpleNamespace(text=lambda: "P - paciente")
+    PatientConfigScreen._load_selected_patient(screen, item)
+    parent.set_uf_goal.assert_called_once_with(4.0, show_message=True)
+    screen._populate_form.assert_not_called()
+    assert screen.current_values["uf_goal_liters"] == 3.0
 
 
 class TestConductivityProfileLinearInterpolation:

@@ -35,6 +35,10 @@ Describir el diseño de control, límites clínicos, conversiones de unidades y 
    - `calculo_ptm(...)` alimenta `CALC_PTM`, mostrado en la barra lateral derecha (`gui/shell/side_indicators.py`, escala `0..400 mmHg`).
 4. **Perfil de UF:**
    - Soporta modos `NONE`, `LINEAR`, `STEP` y `EXP` sobre 6 segmentos. Se abre en diálogo modal desde `DialysisScreen` previa validación de `can_configure_uf_profile()`.
+   - La forma comienza al activarse y se escala para retirar el objetivo menos el volumen por pulsos durante el tiempo restante. El escalado no modifica el objetivo.
+   - Al cambiar el objetivo se recalcula la escala sin reiniciar la forma. Se rechazan perfiles u objetivos que requieran superar `4.00 L/h`.
+   - Cuando los pulsos alcanzan el objetivo o se agota el tiempo restante, el perfil solicita una tasa de `0.00 L/h`.
+   - Con menos de 60 minutos restantes no se permiten cambios del perfil ni del objetivo.
 
 ## 4. Interfaces de entrada/salida
 

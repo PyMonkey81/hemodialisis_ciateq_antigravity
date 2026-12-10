@@ -27,14 +27,12 @@ try:
         convertir_ciclos_a_flujo,
         convertir_flujo_a_ciclos,
         convertir_litros_h_a_ml_min,
-        convertir_ml_min_a_litros_h,
     )
 except ImportError:
     def calculo_ptm(a, b, c, d): return 0.0
     def convertir_ciclos_a_flujo(v): return 0.0
     def convertir_flujo_a_ciclos(v): return 0.0
     def convertir_litros_h_a_ml_min(v): return 0.0
-    def convertir_ml_min_a_litros_h(v): return 0.0
     def calcular_tasa_uf_desde_objetivo(g, r, m): return None
 
 try:
@@ -830,8 +828,7 @@ class DialysisScreen(QWidget):
         """Update all displayed values."""
         self.current_values = new_values
 
-        uf_pump_ml_min = safe_float(self.current_values.get("ultraFilterPumpSpeed", 0.0), 0.0)
-        uf_rate_l_h = convertir_ml_min_a_litros_h(uf_pump_ml_min)
+        uf_rate_l_h = safe_float(self.current_values.get("ultraFilterPumpSpeed", 0.0), 0.0)
         self.uf_rate_val.setText(f"{uf_rate_l_h:.2f} L/hora")
 
         uf_goal = safe_float(self.current_values.get("uf_goal_liters", 0.0), 0.0)
@@ -1386,6 +1383,11 @@ class DialysisScreen(QWidget):
             new_value = dialog.get_value()
             if new_value is not None:
                 goal_l = max(0.0, float(new_value))
+                if self.parent_window and hasattr(self.parent_window, "is_uf_profile_active") and self.parent_window.is_uf_profile_active():
+                    if self.parent_window.set_uf_goal(goal_l, show_message=True):
+                        self.uf_goal_val.setText(f"{goal_l:.2f}")
+                        self.uf_rate_val.setText(f"{self.current_values['ultraFilterPumpSpeed']:.2f} L/hora")
+                    return
                 removed_liters, remaining_minutes = self._get_uf_recalculation_inputs()
                 res = calcular_tasa_uf_desde_objetivo(goal_l, removed_liters, remaining_minutes)
                 if res is None:
@@ -1395,15 +1397,18 @@ class DialysisScreen(QWidget):
                 if rate_l_h > 2.0:
                     self._show_uf_warning("Flujo UF fuera de rango (máximo 2.00 L/h)")
                     return
-                self.current_values["uf_goal_liters"] = goal_l
+                if self.parent_window and hasattr(self.parent_window, "set_uf_goal"):
+                    if not self.parent_window.set_uf_goal(goal_l, show_message=True):
+                        return
+                else:
+                    self.current_values["uf_goal_liters"] = goal_l
                 self.uf_goal_val.setText(f"{goal_l:.2f}")
-                self.current_values["ultraFilterPumpSpeed"] = ml_min
+                self.current_values["ultraFilterPumpSpeed"] = rate_l_h
                 self.uf_rate_val.setText(f"{rate_l_h:.2f} L/hora")
                 self.request_setpoint_change.emit("ultraFilterPumpSpeed", ml_min)
 
     def _open_uf_rate_numpad(self):
-        uf_pump_ml_min = safe_float(self.current_values.get("ultraFilterPumpSpeed", 0.0), 0.0)
-        current_l_h = convertir_ml_min_a_litros_h(uf_pump_ml_min)
+        current_l_h = safe_float(self.current_values.get("ultraFilterPumpSpeed", 0.0), 0.0)
         dialog = NumpadDialog(self, initial_value=f"{current_l_h:g}", title="Tasa de UF (L/h)", step=0.1)
         if dialog.exec():
             new_value = dialog.get_value()
@@ -1419,11 +1424,19 @@ class DialysisScreen(QWidget):
                     return
                 hours_left = remaining_minutes / 60.0
                 new_goal = round(removed_liters + (val_l_h * hours_left), 2)
+                if self.parent_window and hasattr(self.parent_window, "set_uf_goal"):
+                    if not self.parent_window.set_uf_goal(new_goal, show_message=True):
+                        return
+                    if self.parent_window.is_uf_profile_active():
+                        self.uf_goal_val.setText(f"{new_goal:.2f}")
+                        self.uf_rate_val.setText(f"{self.current_values['ultraFilterPumpSpeed']:.2f} L/hora")
+                        return
+                else:
+                    self.current_values["uf_goal_liters"] = new_goal
                 ml_min = convertir_litros_h_a_ml_min(val_l_h)
-                self.current_values["uf_goal_liters"] = new_goal
                 self.uf_goal_val.setText(f"{new_goal:.2f}")
-                self.current_values["ultraFilterPumpSpeed"] = ml_min
-                self.uf_rate_val.setText(f"{convertir_ml_min_a_litros_h(ml_min):.2f} L/hora")
+                self.current_values["ultraFilterPumpSpeed"] = val_l_h
+                self.uf_rate_val.setText(f"{val_l_h:.2f} L/hora")
                 self.request_setpoint_change.emit("ultraFilterPumpSpeed", ml_min)
 
     def _open_dialysate_flow_numpad(self):
@@ -1584,10 +1597,9 @@ class DialysisScreen(QWidget):
             and hasattr(self.parent_window, "is_uf_profile_active")
             and hasattr(self.parent_window, "disable_uf_profile")
         ):
-            can_open, _msg = self.parent_window.can_configure_uf_profile()
-            if not can_open and self.parent_window.is_uf_profile_active():
-                self.parent_window.disable_uf_profile(show_message=True)
-                self._refresh_uf_profile_button()
+            can_open, msg = self.parent_window.can_configure_uf_profile()
+            if not can_open:
+                self._show_uf_warning(msg)
                 return
         if hasattr(self.parent_window, "show_uf_profile_screen"):
             self.parent_window.show_uf_profile_screen()

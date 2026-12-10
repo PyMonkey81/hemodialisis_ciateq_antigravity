@@ -88,7 +88,7 @@ def test_session_tracker_and_report_bundle(qapp, tmp_path):
         "TMPValue": 95.0,
         "dialyTempSensor": 36.6,
         "dialyCondSensor": 13.9,
-        "ultraFilterPumpSpeed": 14.5,  # mL/min (~0.87 L/h)
+        "ultraFilterPumpSpeed": 0.87,  # L/h
         "heparineInfusionEnabled": 1.0,
         "heparineBolusQuantity": 2.0,
         "heparineTherapyFlow": 1.0,
@@ -124,6 +124,7 @@ def test_session_tracker_and_report_bundle(qapp, tmp_path):
     # 300 mL/min * 60 min = 18.0 L de sangre procesada
     assert 17.5 <= tracker.blood_processed_liters <= 18.5
     assert len(tracker.snapshots) >= 5
+    assert tracker.snapshots[-1].uf_rate_l_h == 0.87
 
     ktv_hist = [
         {"timestamp": "10:15:00", "ktv": 0.42, "ureica": 110.0},

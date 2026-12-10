@@ -605,18 +605,20 @@ class PatientConfigScreen(QWidget):
         pid = item.text().split(" - ")[0]
         patient = self.patients_db.get(pid)
         if patient:
+            pre_w = float(patient.get("patient_pre_weight_kg", 0.0) or 0.0)
+            dry_w = float(patient.get("patient_dry_weight_kg", 0.0) or 0.0)
+            uf_goal = round(max(0.0, pre_w - dry_w), 2)
+            if self.parent_window and hasattr(self.parent_window, "set_uf_goal"):
+                if not self.parent_window.set_uf_goal(uf_goal, show_message=True):
+                    return
+            else:
+                self.current_values["uf_goal_liters"] = uf_goal
             self._populate_form(patient)
             # self.form_group.show()
             self._set_form_editable(True)
             self.btn_delete.setEnabled(True)
             self.btn_save.setEnabled(True)
-            pre_w = float(patient.get("patient_pre_weight_kg", 0.0) or 0.0)
-            dry_w = float(patient.get("patient_dry_weight_kg", 0.0) or 0.0)
-            uf_goal = patient.get("uf_goal_liters")
-            if uf_goal is None:
-                uf_goal = round(max(0.0, pre_w - dry_w), 2)
             self.current_values["patient_name"] = patient.get("patient_name", "")
-            self.current_values["uf_goal_liters"] = float(uf_goal)
             if self.parent_window and hasattr(self.parent_window, "update_header_patient_name"):
                 self.parent_window.update_header_patient_name(patient.get("patient_name", ""))
             if self.parent_window and hasattr(self.parent_window, "recalculate_and_write_uf_rate"):
@@ -774,6 +776,9 @@ class PatientConfigScreen(QWidget):
         dry_weight = data.get("patient_dry_weight_kg", 0.0)
         uf_goal = max(0.0, pre_weight - dry_weight)
         data["uf_goal_liters"] = round(uf_goal, 2)
+        if self.parent_window and hasattr(self.parent_window, "set_uf_goal"):
+            if not self.parent_window.set_uf_goal(data["uf_goal_liters"], show_message=True):
+                return
 
         # Guardar en DB
         self.patients_db[data["patient_id"]] = data

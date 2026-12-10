@@ -753,6 +753,9 @@ class HemodialysisHMI(QMainWindow):
     def is_uf_profile_active(self) -> bool:
         return self._get_profile_coordinator().is_uf_profile_active()
 
+    def set_uf_goal(self, goal: float, show_message: bool = False) -> bool:
+        return self._get_profile_coordinator().set_uf_goal(goal, show_message)
+
     def set_uf_profile(self, profile: UFProfile, show_message: bool = False) -> bool:
         return self._get_profile_coordinator().set_uf_profile(profile, show_message)
 
@@ -884,6 +887,9 @@ class HemodialysisHMI(QMainWindow):
         """Recalcula la tasa de UF desde uf_goal_liters, lo removido y el tiempo restante."""
         from logic.calculos import calcular_tasa_uf_desde_objetivo
 
+        if self.is_uf_profile_active():
+            return True
+
         gemma_state = getattr(getattr(self, "state", None), "current_gemma_state", None)
         if gemma_state is not None and gemma_state.code in ("PZ", "F3", "D1", "D2", "A5"):
             return False
@@ -901,7 +907,7 @@ class HemodialysisHMI(QMainWindow):
             else:
                 self.show_warning_message("Flujo UF fuera de rango (máximo 2.00 L/h)", 4000)
             return False
-        self.current_values["ultraFilterPumpSpeed"] = ml_min
+        self.current_values["ultraFilterPumpSpeed"] = rate_l_h
         self._write_setpoint("ultraFilterPumpSpeed", ml_min)
         return True
 
