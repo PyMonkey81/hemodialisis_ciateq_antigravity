@@ -132,7 +132,7 @@ VARIABLES: Dict[int, Dict[int, Dict[str, Any]]] = {
                 ("Iniciar Diálisis", "INICIO DIALISIS", "cian", "dialyStartDialysisButt"),              # 39 no mostrar en catalogo
                 ("Parar Diálisis", "PARO DIALISIS", "cian", "dialyStopDialysisButt"),                   # 40 no mostrar en catalogo
                 ("Protección Resistores Calefactor", "PROT CALEFACTOR", "cian", "watterTankHeaterProtect"), # 41     alarma que se activa constantemente pero no importante para usuario
-                ("Disponible para Función Digital 3", "RESERVA 3", "cian", "availableBoolVariable1"),       # 42  no mostrar en catalogo
+                ("Reinfusión Manual", "REINFUSION MAN.", "cian", "bloodReturnManual"),               # 42  no mostrar en catalogo
                 ("Disponible para Función Digital 4", "RESERVA 4", "cian", "availableBoolVariable2"),       # 43  no mostrar en catalogo
                 ("Disponible para Función Digital 5", "RESERVA 5", "cian", "availableBoolVariable3"),       # 44  no mostrar en catalogo
                 ("Disponible para Función Digital 6", "RESERVA 6", "cian", "availableBoolVariable4"),       # 45  no mostrar en catalogo

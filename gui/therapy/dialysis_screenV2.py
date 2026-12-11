@@ -13,6 +13,7 @@ import numpy as np
 from collections import deque
 from gui.components.numpad_modal import NumpadDialog
 from gui.components.ui_components import LabeledParameterWidget, LabeledTimeInput
+from gui.components.floating_confirm import FloatingConfirmDialog
 from gui.theme_manager import ThemeManager
 from core.state_manager import GemmaState, TreatmentPhase
 from utilities.platform_runtime import safe_float, safe_int
@@ -252,6 +253,8 @@ class DialysisScreen(QWidget):
         self.themed_sublabels: list[QLabel] = []
         self.themed_unit_labels: list[QLabel] = []
         self._last_air_bubble_state = 0.0
+        self._manual_return_active = False
+        self._manual_return_air_notified = False
         self.last_valid_nibp_hr = None
         self.last_spo2_pulse = None
 
@@ -356,6 +359,16 @@ class DialysisScreen(QWidget):
         pump_btn_row.addWidget(self.btn_blood_pump_toggle)
         pump_btn_row.addStretch()
         blood_layout.addLayout(pump_btn_row)
+
+        self.manual_return_notice_label = QLabel("Reinfusión manual. Vigile la línea venosa.")
+        self.manual_return_notice_label.setAlignment(Qt.AlignCenter)
+        self.manual_return_notice_label.setWordWrap(True)
+        self.manual_return_notice_label.setStyleSheet(
+            "background-color: #fef3c7; color: #92400e; border: 1px solid #f59e0b; "
+            "border-radius: 6px; padding: 4px 8px; font-weight: bold; font-size: 13px;"
+        )
+        self.manual_return_notice_label.setVisible(False)
+        blood_layout.addWidget(self.manual_return_notice_label)
         blood_layout.addStretch(1)
         
 
@@ -645,7 +658,7 @@ class DialysisScreen(QWidget):
         main_button_config = [
             ("INICIAR", "#16a34a", getattr(self.parent_window, "start_treatment", lambda: None)),
             ("PAUSAR", "#f59e0b", getattr(self.parent_window, "pause_treatment", lambda: None)),
-            ("REINFUNDIR", "nav", None),  # pendiente hasta que el firmware lo soporte
+            ("REINFUNDIR", "nav", self._on_manual_return_clicked),
             ("INICIO DE\nCEBADO", "nav", getattr(self.parent_window, "start_priming", lambda: None)),
             ("DETENER\nCEBADO", "nav", getattr(self.parent_window, "stop_priming", lambda: None)),
             ("FINALIZAR\nTERAPIA", "#DD2911", getattr(self.parent_window, "_confirm_end_therapy", lambda: None)),
@@ -655,15 +668,15 @@ class DialysisScreen(QWidget):
         ]
 
         for i, (text, color_role, callback) in enumerate(main_button_config):
-            btn = QPushButton(text)
+            btn = QPushButton("Reinfusión" if text == "REINFUNDIR" else text)
             btn.setFixedHeight(78)
             btn.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
             btn.setProperty("color_role", color_role)
             if callback is not None:
                 btn.clicked.connect(callback)
             if text == "REINFUNDIR":
-                # pendiente hasta que el firmware lo soporte
                 btn.setEnabled(False)
+                self.btn_manual_return = btn
             self.action_buttons[text] = btn
             main_buttons_grid.addWidget(btn, i // 3, i % 3)
 
@@ -876,6 +889,7 @@ class DialysisScreen(QWidget):
             self.update_state(self.parent_window.state.current_phase)
         else:
             self._update_blood_pump_button_state()
+            self._update_manual_return_button_state()
         self.set_nibp_available(self._is_nibp_available())
         self._refresh_conductivity_profile_button()
         self._refresh_uf_profile_button()
@@ -1698,6 +1712,112 @@ class DialysisScreen(QWidget):
         else:
             btn.setStyleSheet(self._button_style(tokens["success"], True))
 
+    def _is_air_bubble_active(self) -> bool:
+        val = self.current_values.get("airBubbleInBloodDetected", 0)
+        if isinstance(val, bool):
+            return val
+        return safe_float(val, 0.0) != 0.0
+
+    def _show_air_bubble_alarm(self):
+        self.update_air_bubble_indicator(1)
+        if self.parent_window and hasattr(self.parent_window, "show_error_message"):
+            self.parent_window.show_error_message(
+                "¡ALARMA! Aire en la línea de retorno (burbuja detectada).",
+                5000,
+            )
+
+    def _is_manual_return_status_allowed(self) -> bool:
+        if int(self.current_values.get("treatmentModeSelection", 0) or 0) == 3:
+            return False
+        raw_status = self.current_values.get("primingProcessStatus")
+        if raw_status is not None:
+            return safe_int(raw_status, 0) in (14, 15)
+        phase = getattr(getattr(self.parent_window, "state", None), "current_phase", None)
+        return phase in (TreatmentPhase.RUNNING, TreatmentPhase.PAUSED)
+
+    def _update_manual_return_button_state(self):
+        btn = self.action_buttons.get("REINFUNDIR")
+        if btn is None:
+            return
+
+        air_active = self._is_air_bubble_active()
+        status_allowed = self._is_manual_return_status_allowed()
+
+        if air_active:
+            if self._manual_return_active:
+                self._manual_return_active = False
+                self.on_user_boolean_command("bloodReturnManual", False)
+                if not self._manual_return_air_notified:
+                    self._manual_return_air_notified = True
+                    self._show_air_bubble_alarm()
+        else:
+            self._manual_return_air_notified = False
+            if not status_allowed and self._manual_return_active:
+                self._manual_return_active = False
+                self.on_user_boolean_command("bloodReturnManual", False)
+
+        if self._manual_return_active and status_allowed and not air_active:
+            btn.setText("Parar bomba")
+            if hasattr(self, "manual_return_notice_label"):
+                self.manual_return_notice_label.setText("Reinfusión manual. Vigile la línea venosa.")
+                self.manual_return_notice_label.setVisible(True)
+        else:
+            btn.setText("Reinfusión")
+            if hasattr(self, "manual_return_notice_label"):
+                self.manual_return_notice_label.setVisible(False)
+
+        enabled = status_allowed and not air_active
+        btn.setEnabled(enabled)
+        tokens = ThemeManager.get_tokens()
+        if self._manual_return_active and enabled:
+            bg = tokens["danger"]
+        else:
+            role = btn.property("color_role")
+            bg = tokens["nav_btn_bg"] if role == "nav" else role
+        btn.setStyleSheet(self._button_style(bg, enabled))
+
+    def _on_manual_return_clicked(self):
+        if self._is_air_bubble_active():
+            if self._manual_return_active:
+                self._manual_return_active = False
+                self.on_user_boolean_command("bloodReturnManual", False)
+            self._show_air_bubble_alarm()
+            self._update_manual_return_button_state()
+            return
+
+        if not self._is_manual_return_status_allowed():
+            self._update_manual_return_button_state()
+            return
+
+        if self._manual_return_active:
+            self._manual_return_active = False
+            self.on_user_boolean_command("bloodReturnManual", False)
+            self._update_manual_return_button_state()
+            return
+
+        dialog_parent = self.window() or self.parent_window or self
+        dialog = FloatingConfirmDialog(dialog_parent)
+        confirmed = dialog.show_confirm(
+            text=(
+                "Conecte el salino a la línea arterial y vigile la línea venosa. "
+                "La bomba irá hacia adelante, despacio. Usted la detiene."
+            ),
+            accept_text="Aceptar",
+            cancel_text="Cancelar",
+        )
+        if not confirmed:
+            return
+
+        if self._is_air_bubble_active() or not self._is_manual_return_status_allowed():
+            if self._is_air_bubble_active():
+                self._show_air_bubble_alarm()
+            self._update_manual_return_button_state()
+            return
+
+        self._manual_return_active = True
+        self.on_user_boolean_command("bloodReturnManual", True)
+        self._update_manual_return_button_state()
+
     def _set_end_therapy_button_enabled(self, enabled: bool):
         btn_end = self.action_buttons.get("FINALIZAR\nTERAPIA")
         if btn_end:
@@ -1712,6 +1832,7 @@ class DialysisScreen(QWidget):
             self._set_end_therapy_button_enabled(False)
             self._set_blood_flow_buttons_enabled(False)
             self._set_uf_values_enabled(False)
+            self._update_manual_return_button_state()
             return
 
         self._set_blood_flow_buttons_enabled(phase not in (TreatmentPhase.CLEANING, TreatmentPhase.ERROR))
@@ -1759,6 +1880,7 @@ class DialysisScreen(QWidget):
             end_enabled = False
         self._set_end_therapy_button_enabled(end_enabled)
         self._update_blood_pump_button_state()
+        self._update_manual_return_button_state()
         self.set_nibp_available(self._is_nibp_available())
 
     def update_gemma_state(self, gemma_state):
@@ -1785,4 +1907,5 @@ class DialysisScreen(QWidget):
         elif code in ("D1", "D2", "F4", "PZ", "F3"):
             self._set_end_therapy_button_enabled(False)
         self._update_blood_pump_button_state()
+        self._update_manual_return_button_state()
         self.set_nibp_available(self._is_nibp_available())
