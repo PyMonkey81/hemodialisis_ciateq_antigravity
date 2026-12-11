@@ -69,6 +69,14 @@ class TreatmentController:
 
     # ====================== START TREATMENT ======================
 
+    def _notify_catalog(self, clave: str, fallback_method: str, fallback_text: str):
+        if hasattr(self.main, "show_catalog_message"):
+            self.main.show_catalog_message(clave)
+        else:
+            fn = getattr(self.main, fallback_method, None)
+            if callable(fn):
+                fn(fallback_text)
+
     def start_treatment(self):
         """Inicia o reanuda tratamiento con mensaje correcto"""
         logger.info("=== INTENTO DE INICIO DE TRATAMIENTO ===")
@@ -82,11 +90,11 @@ class TreatmentController:
 
         if getattr(self.state, "current_gemma_state", None) == GemmaState.PZ:
             logger.warning("Inicio bloqueado: equipo sin alimentación.")
-            self.main.show_error_message("No se puede iniciar terapia sin alimentación")
+            self._notify_catalog("TERAPIA_SIN_ALIMENTACION", "show_error_message", "No se puede iniciar terapia sin alimentación")
             return False
         if getattr(self.state, "current_gemma_state", None) in (GemmaState.D1, GemmaState.D2):
             logger.warning("Inicio bloqueado: falla activa en estado GEMMA %s", self.state.current_gemma_state.code)
-            self.main.show_error_message("No se puede iniciar terapia con falla activa")
+            self._notify_catalog("TERAPIA_FALLA_ACTIVA", "show_error_message", "No se puede iniciar terapia con falla activa")
             return False
 
         try:
@@ -98,7 +106,7 @@ class TreatmentController:
             self.main._write_boolean_command("dialyModeOperationStart", True)
             self.main._write_boolean_command("dialyModeOperationStop", False)
 
-            self.main.show_info_message("Terapia iniciada correctamente")
+            self._notify_catalog("TERAPIA_INICIADA", "show_info_message", "Terapia iniciada correctamente")
             # BiozUrea
             if self.bioz_urea_controller:
                 try:
@@ -111,7 +119,7 @@ class TreatmentController:
 
         except Exception as e:
             logger.error(f"Error al iniciar tratamiento: {e}")
-            self.main.show_error_message("Error al iniciar tratamiento")
+            self._notify_catalog("TERAPIA_ERROR_INICIO", "show_error_message", "Error al iniciar tratamiento")
             return False
         
     def _setup_treatment_logger(self, is_resuming: bool = False):
@@ -150,7 +158,7 @@ class TreatmentController:
         else:  # Se pausó por botón
             if hasattr(self.state, "current_substate"):
                 self.state.current_substate = "PAUSA"
-            self.main.show_info_message("Terapia en pausa")
+            self._notify_catalog("TERAPIA_PAUSADA", "show_info_message", "Terapia en pausa")
             self.therapy_finished_by_time = False  # Limpiar UI flag (es pausa manual)
 
         if self.state.current_phase != TreatmentPhase.RUNNING:
@@ -252,13 +260,13 @@ class TreatmentController:
             if hasattr(self.state, "current_substate"):
                 self.state.current_substate = "DETENIDO"
 
-            self.main.show_info_message("Terapia detenida...")
+            self._notify_catalog("TERAPIA_DETENIDA", "show_info_message", "Terapia detenida...")
             logger.info("Tratamiento detenido y registrado correctamente")
             return True
 
         except Exception as e:
             logger.error(f"Error al detener tratamiento: {e}")
-            self.main.show_error_message("Error al detener tratamiento")
+            self._notify_catalog("TERAPIA_ERROR_DETENER", "show_error_message", "Error al detener tratamiento")
             return False
 
     def end_therapy(self, interrupted: bool = False):
@@ -291,13 +299,13 @@ class TreatmentController:
                 self.main.csv_logger = None
 
             if not interrupted:
-                self.main.show_info_message("Terapia finalizada")
+                self._notify_catalog("TERAPIA_FINALIZADA", "show_info_message", "Terapia finalizada")
             logger.info("Terapia %s", "interrumpida" if interrupted else "finalizada completamente")
             return True
 
         except Exception as e:
             logger.error(f"Error al finalizar terapia: {e}")
-            self.main.show_error_message("Error al finalizar terapia")
+            self._notify_catalog("TERAPIA_ERROR_FINALIZAR", "show_error_message", "Error al finalizar terapia")
             return False
 
     # ====================== SINCRONIZACIÓN DE RELOJES ======================

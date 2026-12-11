@@ -149,9 +149,12 @@ def run_startup_self_test(window: Any) -> list[DeviceCheckResult]:
     missing = [r.label for r in results if r.enabled and not r.connected]
     summary = "; ".join(f"{r.label}={r.status_text}" for r in results)
     logger.info("[SELF-TEST] Resultado arranque: %s", summary)
-    if missing and hasattr(window, "show_warning_message"):
-        window.show_warning_message(
-            "Dispositivos habilitados sin conexión: " + ", ".join(missing),
-            5000,
-        )
+    if missing:
+        if hasattr(window, "show_catalog_message"):
+            window.show_catalog_message("DISPOSITIVOS_SIN_CONEXION", dispositivos=", ".join(missing))
+        elif hasattr(window, "show_warning_message"):
+            window.show_warning_message(
+                "Dispositivos habilitados sin conexión: " + ", ".join(missing),
+                5000,
+            )
     return results

@@ -94,7 +94,7 @@ Esta es la tabla que se va llenando. Fecha real y evidencia se escriben al cerra
 | Pruebas `RISK-007` a `RISK-010` | 27/02/2027 | No iniciado | | El archivo 03 las marca pendientes |
 | `SW-TR-01` Resultados | 27/02/2027 | No iniciado | | |
 | `SW-AN-01` Anomalías | 19/12/2026 | No iniciado | | Se abre el registro aunque esté vacío |
-| `SW-MU-01` Manual de operación | 27/02/2027 | No iniciado | | |
+| `SW-MU-01` Manual de operación | 27/02/2027 | Borrador | 08/12/2026 | `user_manual/SW-MU-01_manual_usuario.md` (v2.40.0) |
 | `SW-LIB-01` Informe de liberación | 27/02/2027 | No iniciado | | |
 | Protocolo de interfaz | 27/02/2027 | En curso | | Formato de calidad, fuera de este repo |
 | Acta ISO 14971 | 20/03/2027 | No iniciado | | La firma calidad |
@@ -142,6 +142,7 @@ Se agrega una fila cada vez que cambia un estado. La primera queda puesta.
 | :--- | :--- | :--- | :--- |
 | 02/12/2026 | Se revisó `refactor/ventana`. Se abrió este plan con el inventario de `user_manual` y `docs`. | `SW-PG-01` en borrador | Miguel Espinoza |
 | 03/12/2026 | Se ajustó `_version.py` a `2.30.4`, se adelantó el cierre al `13/02/2027` (COFEPRIS), se unificó el expediente en `user_manual/`, se actualizó `02_arquitectura_aplicacion_gemma.md`, se redactaron `SW-DD-01..05` y se ejecutaron 91 pruebas automatizadas (`RS-01..08` y `RISK-007..010`). | `SW-DD-01..05` en borrador; `SW-TR-01` actualizado | Miguel Espinoza |
+| 08/12/2026 | Se redactó `user_manual/SW-MU-01_manual_usuario.md` reflejando la interfaz real vigente (`v2.40.0` en `refactor/ventana`). | `SW-MU-01` en borrador | Miguel Espinoza |
 | | | | |
 
 ## 9. Firmas

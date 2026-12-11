@@ -905,11 +905,16 @@ class HemodialysisHMI(QMainWindow):
         removed_liters, remaining_minutes = self.get_uf_recalculation_inputs()
         res = calcular_tasa_uf_desde_objetivo(uf_goal, removed_liters, remaining_minutes)
         if res is None:
-            self.show_warning_message("No queda tiempo de terapia para recalcular la UF.", 4000)
+            if hasattr(self, "show_catalog_message"):
+                self.show_catalog_message("UF_SIN_TIEMPO")
+            else:
+                self.show_warning_message("No queda tiempo de terapia para recalcular la UF.", 4000)
             return False
         rate_l_h, ml_min = res
         if max(0.0, uf_goal - removed_liters) / (remaining_minutes / 60.0) > UF_MAX_LITROS_POR_HORA:
-            if hasattr(self, "show_ack_alert"):
+            if hasattr(self, "show_catalog_message"):
+                self.show_catalog_message("UF_FUERA_RANGO", max_rate="4.00")
+            elif hasattr(self, "show_ack_alert"):
                 self.show_ack_alert("Flujo UF fuera de rango (máximo 4.00 L/h)")
             else:
                 self.show_warning_message("Flujo UF fuera de rango (máximo 4.00 L/h)", 4000)
@@ -1019,8 +1024,8 @@ class HemodialysisHMI(QMainWindow):
     def show_catalog_message(self, clave: str, **campos):
         return self._get_operator_alerts().show_catalog_message(clave, **campos)
 
-    def _show_catalog_dialog(self, texto: str):
-        return self._get_operator_alerts()._show_catalog_dialog(texto)
+    def _show_catalog_dialog(self, texto: str, light: str = "yellow", sound: str = "beep_short"):
+        return self._get_operator_alerts()._show_catalog_dialog(texto, light=light, sound=sound)
 
     def update_connection_status(self):
         return self._get_connection_presence().update_connection_status()

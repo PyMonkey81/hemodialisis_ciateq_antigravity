@@ -219,14 +219,7 @@ class OperatorAlerts:
 
     def show_catalog_message(self, clave: str, **campos):
         """
-        Muestra un aviso del catálogo de operador usando FloatingConfirmDialog.
-        
-        Si el aviso no es permitido en la fase actual, no muestra nada.
-        Si se muestra, espera a que el operador acepte (sin timeout).
-        
-        Args:
-            clave: Clave del aviso (ej: "HEP_TIEMPO_LIMITADO")
-            **campos: Campos para formatear el texto (ej: horas=2, minutos=30)
+        Muestra un aviso del catálogo aplicando presentación (toast/botón), luz y sonido.
         """
         from core.operator_messages import resolver
 
@@ -235,7 +228,29 @@ class OperatorAlerts:
             return
 
         texto = aviso["texto"]
-        QTimer.singleShot(0, lambda: self.window._show_catalog_dialog(texto))
+        nivel = aviso.get("nivel", "info")
+        presentacion = aviso.get("presentacion", "ack_button")
+        luz = aviso.get("luz", "yellow")
+        sonido = aviso.get("sonido", "beep_short")
+        timeout_ms = int(aviso.get("timeout_ms", 4000) or 4000)
+
+        if presentacion == "toast":
+            if luz != "none" or sonido != "none":
+                QTimer.singleShot(0, lambda: self.show_operator_message(texto, level=nivel, timeout_ms=timeout_ms))
+            elif nivel == "error":
+                QTimer.singleShot(0, lambda: self.show_error_message(texto, timeout_ms))
+            elif nivel == "warning":
+                QTimer.singleShot(0, lambda: self.show_warning_message(texto, timeout_ms))
+            elif nivel == "success":
+                QTimer.singleShot(0, lambda: self.show_success_message(texto, timeout_ms))
+            else:
+                QTimer.singleShot(0, lambda: self.show_info_message(texto, timeout_ms))
+            return
+
+        QTimer.singleShot(
+            0,
+            lambda: self._show_catalog_dialog(texto, light=luz, sound=sonido),
+        )
 
     def show_nibp_limit_alarm(self, texto: str):
         """Muestra alerta roja fija con buzzer para límite NIBP; Aceptar silencia con CMD_SILENCE."""
@@ -264,14 +279,29 @@ class OperatorAlerts:
         """Muestra un aviso modal de un solo botón (Aceptar) con pitido corto y amarillo fijo."""
         self._show_catalog_dialog(texto)
 
-    def _show_catalog_dialog(self, texto: str):
-        """Abre el diálogo modal de aviso con Aceptar, pitido corto y amarillo fijo."""
+    def _show_catalog_dialog(self, texto: str, light: str = "yellow", sound: str = "beep_short"):
+        """Abre el diálogo modal de aviso con Aceptar, luz y sonido configurables."""
         if getattr(self.window, "_ack_dialog_open", False):
             logger.info("Aviso modal omitido: ya hay otro diálogo abierto")
             return
 
         self.window._ack_dialog_open = True
-        self.begin_operator_alert("warning")
+        use_led_feedback = (light != "none" or sound != "none")
+        if use_led_feedback:
+            if sound == "continuous" and hasattr(self.window, "led_bar") and self.window.led_bar:
+                cmd = self.window.led_bar.CMD_RED_SOLID if light == "red" else self.window.led_bar.CMD_YELLOW_SOLID
+                self.window._operator_alert_active = True
+                self.window._operator_alert_cmd = cmd
+                if not self._has_red_alarm():
+                    self.window.led_bar.send_state(cmd, silence_buzzer=False)
+            elif sound == "beep_short":
+                self.begin_operator_alert("warning")
+            elif light != "none" and hasattr(self.window, "led_bar") and self.window.led_bar:
+                cmd = self.window.led_bar.CMD_RED_SOLID if light == "red" else self.window.led_bar.CMD_YELLOW_SOLID
+                self.window._operator_alert_active = True
+                self.window._operator_alert_cmd = cmd
+                if not self._has_red_alarm():
+                    self.window.led_bar.send_state(cmd, silence_buzzer=True)
         try:
             dialog = FloatingConfirmDialog(self.window)
             dialog.btn_cancel.hide()
@@ -279,4 +309,5 @@ class OperatorAlerts:
             dialog.show_confirm(texto, accept_text="Aceptar", cancel_text="")
         finally:
             self.window._ack_dialog_open = False
-            self.end_operator_alert()
+            if use_led_feedback:
+                self.end_operator_alert()

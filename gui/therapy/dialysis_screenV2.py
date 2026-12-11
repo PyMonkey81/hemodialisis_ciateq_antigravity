@@ -1363,9 +1363,11 @@ class DialysisScreen(QWidget):
                 self.current_values["dialyTempControlSetPoint"] = float(temp_int)
                 self.request_setpoint_change.emit("dialyTempControlSetPoint", float(temp_int))
 
-    def _show_uf_warning(self, msg: str):
+    def _show_uf_warning(self, msg: str, clave: str | None = None, **campos):
         if self.parent_window:
-            if hasattr(self.parent_window, "show_ack_alert"):
+            if clave and hasattr(self.parent_window, "show_catalog_message"):
+                self.parent_window.show_catalog_message(clave, **campos)
+            elif hasattr(self.parent_window, "show_ack_alert"):
                 self.parent_window.show_ack_alert(msg)
             elif hasattr(self.parent_window, "show_warning_message"):
                 self.parent_window.show_warning_message(msg, 4000)
@@ -1392,11 +1394,11 @@ class DialysisScreen(QWidget):
                 removed_liters, remaining_minutes = self._get_uf_recalculation_inputs()
                 res = calcular_tasa_uf_desde_objetivo(goal_l, removed_liters, remaining_minutes)
                 if res is None:
-                    self._show_uf_warning("No queda tiempo de terapia para recalcular la UF.")
+                    self._show_uf_warning("No queda tiempo de terapia para recalcular la UF.", clave="UF_SIN_TIEMPO")
                     return
                 rate_l_h, ml_min = res
                 if max(0.0, goal_l - removed_liters) / (remaining_minutes / 60.0) > UF_MAX_LITROS_POR_HORA:
-                    self._show_uf_warning("Flujo UF fuera de rango (máximo 4.00 L/h)")
+                    self._show_uf_warning("Flujo UF fuera de rango (máximo 4.00 L/h)", clave="UF_FUERA_RANGO", max_rate="4.00")
                     return
                 if self.parent_window and hasattr(self.parent_window, "set_uf_goal"):
                     if not self.parent_window.set_uf_goal(goal_l, show_message=True):
@@ -1416,7 +1418,7 @@ class DialysisScreen(QWidget):
             if new_value is not None:
                 val_l_h = float(new_value)
                 if val_l_h > UF_MAX_LITROS_POR_HORA:
-                    self._show_uf_warning("Flujo UF fuera de rango (máximo 4.00 L/h)")
+                    self._show_uf_warning("Flujo UF fuera de rango (máximo 4.00 L/h)", clave="UF_FUERA_RANGO", max_rate="4.00")
                     return
                 val_l_h = max(0.0, val_l_h)
                 removed_liters, remaining_minutes = self._get_uf_recalculation_inputs()

@@ -66,6 +66,7 @@ from gui.components.numpad_modal import NumpadDialog
 from gui.configuration.alarm_limits import AlarmLimitsManager
 from gui.components.floating_message import FloatingMessage
 from gui.components.floating_confirm import FloatingConfirmDialog
+from core.alarm_catalog import find_alarm_by_name, find_alarm_by_tag
 from utilities.platform_runtime import get_runtime_data_path
 from pathlib import Path
 from typing import Dict
@@ -392,20 +393,36 @@ class AlarmsScreen(QWidget):
         current_time = QTime.currentTime().toString("hh:mm:ss")
 
         if is_active:
+            catalog_entry = None
+            if self.alarm_system is not None and hasattr(self.alarm_system, "get_catalog_entry"):
+                catalog_entry = self.alarm_system.get_catalog_entry(idx)
+            if catalog_entry is None:
+                catalog_entry = find_alarm_by_tag(name) or find_alarm_by_name(name)
+            if catalog_entry is None and "CORTE DE ENERG" in str(name or "").upper():
+                catalog_entry = find_alarm_by_tag("POWER_OUTAGE_ALARM")
+            catalog_id = catalog_entry["id"] if catalog_entry else ""
+            clinical_name = catalog_entry["nombre_clinico"] if catalog_entry else name
+            action_text = catalog_entry["accion_personal"] if catalog_entry else ""
+
             # Si la alarma se activa
             if name in self.active_alarms:
-                
                 self.active_alarms[name]['value'] = value
                 self.active_alarms[name]['level'] = level
                 self.active_alarms[name]['time'] = current_time
                 self.active_alarms[name]['acked'] = False # IMPORTANTE: Resetea a NO reconocida
+                self.active_alarms[name]['catalog_id'] = catalog_id
+                self.active_alarms[name]['clinical_name'] = clinical_name
+                self.active_alarms[name]['action'] = action_text
             else:
                 # Es una alarma nueva o se había normalizado y ahora se activa de nuevo
                 self.active_alarms[name] = {
                     'value': value,
                     'level': level,
                     'time': current_time,
-                    'acked': False # Siempre se agrega como NO reconocida
+                    'acked': False, # Siempre se agrega como NO reconocida
+                    'catalog_id': catalog_id,
+                    'clinical_name': clinical_name,
+                    'action': action_text,
                 }
             self._append_to_history(f"ACTIVADA: {name}", value, level, current_time)
 
@@ -584,15 +601,26 @@ class AlarmsScreen(QWidget):
                 border_color = base_color # Borde con color de la alarma
 
             # Construcción de la tarjeta HTML para la alarma
+            cat_id = data.get("catalog_id") or ""
+            clin_name = data.get("clinical_name") or name
+            title_display = f"{cat_id} · {clin_name}" if cat_id else clin_name
+            action_text = data.get("action") or ""
+            action_row = (
+                f'<tr><td colspan="4" style="color:#334155; font-size:16px; padding-top:4px;">'
+                f'<b>Acción:</b> {action_text}</td></tr>'
+                if action_text
+                else ""
+            )
             html += f"""
             <div style="border: 2px solid {border_color}; border-radius: 8px; margin-bottom: 8px; padding: 10px; {bg_style}">
                 <table width="100%" style="border-collapse: collapse;">
                     <tr>
                         <td width="15%" style="color:{text_color}; font-weight:bold; font-size:18px; padding: 2px;">{time_str}</td>
-                        <td width="55%" style="color:{text_color}; font-weight:bold; font-size:22px; padding: 2px;">{name}</td>
+                        <td width="55%" style="color:{text_color}; font-weight:bold; font-size:22px; padding: 2px;">{title_display}</td>
                         <td width="15%" style="color:#333333; font-size:22px; text-align:right; padding: 2px;">{val}</td>
                         <td width="15%" style="color:{text_color}; font-weight:bold; text-align:right; font-size:16px; padding: 2px;">{status_icon}</td>
                     </tr>
+                    {action_row}
                 </table>
             </div>
             """

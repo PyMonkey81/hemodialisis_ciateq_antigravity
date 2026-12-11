@@ -302,7 +302,10 @@ class ProfileCoordinator:
             if self.is_uf_profile_active():
                 self.window.show_success_message("Perfil de UF activado", 3500)
             else:
-                self.window.show_info_message("Perfil de UF desactivado", 3500)
+                if hasattr(self.window, "show_catalog_message"):
+                    self.window.show_catalog_message("UF_PERFIL_DESACTIVADO")
+                else:
+                    self.window.show_info_message("Perfil de UF desactivado", 3500)
 
         if hasattr(self.window.therapy_config_screen, "_refresh_uf_profile_button"):
             self.window.therapy_config_screen._refresh_uf_profile_button()
@@ -325,7 +328,10 @@ class ProfileCoordinator:
 
         if not save_uf_profile(disabled):
             if show_message:
-                self.window.show_ack_alert("No se pudo desactivar el perfil de UF")
+                if hasattr(self.window, "show_catalog_message"):
+                    self.window.show_catalog_message("UF_PERFIL_ERROR_DESACTIVAR")
+                else:
+                    self.window.show_ack_alert("No se pudo desactivar el perfil de UF")
             return False
 
         self.window.uf_profile = disabled
@@ -342,7 +348,10 @@ class ProfileCoordinator:
             self.window.dialysis_screen._refresh_uf_profile_button()
 
         if show_message:
-            self.window.show_info_message("Perfil de UF desactivado", 3500)
+            if hasattr(self.window, "show_catalog_message"):
+                self.window.show_catalog_message("UF_PERFIL_DESACTIVADO")
+            else:
+                self.window.show_info_message("Perfil de UF desactivado", 3500)
         return True
 
     def _uf_elapsed_minutes(self) -> float:
@@ -361,7 +370,10 @@ class ProfileCoordinator:
         rate = float(rate)
         if not math.isfinite(rate) or not 0.0 <= rate <= UF_MAX_LITROS_POR_HORA:
             if show_message:
-                self.window.show_ack_alert("Flujo UF fuera de rango (máximo 4.00 L/h)")
+                if hasattr(self.window, "show_catalog_message"):
+                    self.window.show_catalog_message("UF_FUERA_RANGO", max_rate="4.00")
+                else:
+                    self.window.show_ack_alert("Flujo UF fuera de rango (máximo 4.00 L/h)")
             return False
         can_change, msg = self.can_configure_uf_profile()
         if not can_change:
@@ -371,7 +383,10 @@ class ProfileCoordinator:
         removed, remaining = self.window.get_uf_recalculation_inputs()
         if remaining <= 0:
             if show_message:
-                self.window.show_ack_alert("No queda tiempo de terapia para recalcular la UF.")
+                if hasattr(self.window, "show_catalog_message"):
+                    self.window.show_catalog_message("UF_SIN_TIEMPO")
+                else:
+                    self.window.show_ack_alert("No queda tiempo de terapia para recalcular la UF.")
             return False
         if self.is_uf_profile_active() and not self.disable_uf_profile(show_message=show_message):
             return False
@@ -383,7 +398,10 @@ class ProfileCoordinator:
         goal = float(goal)
         if not math.isfinite(goal) or goal < 0:
             if show_message:
-                self.window.show_ack_alert("El objetivo de UF no es válido.")
+                if hasattr(self.window, "show_catalog_message"):
+                    self.window.show_catalog_message("UF_OBJETIVO_INVALIDO")
+                else:
+                    self.window.show_ack_alert("El objetivo de UF no es válido.")
             return False
         if goal == current:
             return True

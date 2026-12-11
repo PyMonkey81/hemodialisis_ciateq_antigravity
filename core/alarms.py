@@ -264,4 +264,20 @@ class AlarmSystem(QObject):
         with self.lock:
             return self.event_history.copy()
 
+    def get_catalog_entry(self, idx: int) -> Optional[dict]:
+        """Devuelve la entrada del catálogo homologado (AL-01..AL-22) para el índice."""
+        from core.alarm_catalog import find_alarm_by_tag
+        if isinstance(idx, int) and 0 <= idx < len(self.tags):
+            return find_alarm_by_tag(self.tags[idx])
+        return None
+
+    def get_clinical_name(self, idx: int) -> str:
+        """Devuelve el nombre clínico homologado o el display_name de fallback."""
+        entry = self.get_catalog_entry(idx)
+        if entry:
+            return entry["nombre_clinico"]
+        if isinstance(idx, int) and 0 <= idx < len(self.display_names):
+            return self.display_names[idx]
+        return ""
+
 

@@ -721,7 +721,9 @@ class TherapyConfigScreen(QWidget):
 
                     if val_float > UF_MAX_LITROS_POR_HORA:
                         if self.parent_window:
-                            if hasattr(self.parent_window, "show_ack_alert"):
+                            if hasattr(self.parent_window, "show_catalog_message"):
+                                self.parent_window.show_catalog_message("UF_FUERA_RANGO", max_rate="4.00")
+                            elif hasattr(self.parent_window, "show_ack_alert"):
                                 self.parent_window.show_ack_alert("Flujo UF fuera de rango (máximo 4.00 L/h)")
                             elif hasattr(self.parent_window, "show_warning_message"):
                                 self.parent_window.show_warning_message(
@@ -736,7 +738,10 @@ class TherapyConfigScreen(QWidget):
                     elif self.parent_window and hasattr(self.parent_window, "set_uf_goal"):
                         removed, remaining = self.parent_window.get_uf_recalculation_inputs()
                         if remaining <= 0:
-                            self.parent_window.show_ack_alert("No queda tiempo de terapia para recalcular la UF.")
+                            if hasattr(self.parent_window, "show_catalog_message"):
+                                self.parent_window.show_catalog_message("UF_SIN_TIEMPO")
+                            else:
+                                self.parent_window.show_ack_alert("No queda tiempo de terapia para recalcular la UF.")
                             return
                         goal = round(removed + val_float * remaining / 60.0, 2)
                         if not self.parent_window.set_uf_goal(goal, show_message=True):
