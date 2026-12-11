@@ -75,6 +75,17 @@ class AlarmSystem(QObject):
         Esto se llama en __init__ y en reload_configuration.
         """
         new_tags = self.config_manager.get_enabled_tags()
+
+        # Variables que NO son alarmas: solo se escriben como límites, nunca se monitorean
+        non_alarm_tags = {
+            "CALC_COND_BAND",
+            "CALC_WATER_PRESS_LIMITS",
+            "dialyConductHiLimitBand",
+            "dialyConductLoLimitBand",
+            "dialyLineWaterPresHiLimit",
+            "dialyLineWaterPresLoLimit",
+        }
+        new_tags = [tag for tag in new_tags if tag not in non_alarm_tags]
         
         self.tags = new_tags
         self.alarm_count = len(self.tags)
@@ -95,7 +106,11 @@ class AlarmSystem(QObject):
             # Lógica para boolean_triggers: si es tipo 'bool', trigger es True (activa en 1.0) por defecto.
             # Puedes añadir un campo 'boolean_active_on_false' en VARIABLES_MAP si necesitas invertir esto.
             if var_type_from_map == "bool":
-                self.boolean_triggers.append(True) # Activa si valor != 0.0 (es decir, 1.0)
+                # Caso especial: dialyWaterTankFull se activa cuando el tanque NO está lleno (valor == 0.0)
+                if tag == "dialyWaterTankFull":
+                    self.boolean_triggers.append(False) # Activa si valor == 0.0 (tanque vacío/falta de agua)
+                else:
+                    self.boolean_triggers.append(True) # Activa si valor != 0.0 (es decir, 1.0)
             else:
                 self.boolean_triggers.append(False) # No se usa para numéricas, es un placeholder.
             
@@ -106,7 +121,9 @@ class AlarmSystem(QObject):
         self.previous_emitted_levels = list(self.severity_levels)
 
         # Reiniciar el estado de valores y estados previos para la nueva configuración
-        self.current_values = [0.0] * self.alarm_count
+        self.current_values = [
+            1.0 if tag == "dialyWaterTankFull" else 0.0 for tag in self.tags
+        ]
         self.previous_states = [False] * self.alarm_count
         # event_history se mantiene, es un log.
 
@@ -165,7 +182,9 @@ class AlarmSystem(QObject):
 
                     current_time = time.strftime("%H:%M:%S")
                     status_text = "ACTIVADA" if is_active else "DESACTIVADA"
-                    event_msg = f"{status_text} - {self.display_names[i]}"
+                    # Mensaje personalizado para falta de agua
+                    display_text = "FALTA AGUA" if tag == "dialyWaterTankFull" else self.display_names[i]
+                    event_msg = f"{status_text} - {display_text}"
 
                     with self.lock: # Proteger el acceso al historial
                         self.event_history.append((event_msg, value, current_time))
@@ -217,7 +236,9 @@ class AlarmSystem(QObject):
     def reset(self) -> None:
         """Reinicia estado en tiempo de ejecución (manteniendo configuración)"""
         with self.lock:
-            self.current_values = [0.0] * self.alarm_count
+            self.current_values = [
+                1.0 if tag == "dialyWaterTankFull" else 0.0 for tag in self.tags
+            ]
             self.previous_states = [False] * self.alarm_count
             self.event_history.clear()
 
@@ -242,5 +263,21 @@ class AlarmSystem(QObject):
         """Devuelve copia del historial de eventos"""
         with self.lock:
             return self.event_history.copy()
+
+    def get_catalog_entry(self, idx: int) -> Optional[dict]:
+        """Devuelve la entrada del catálogo homologado (AL-01..AL-22) para el índice."""
+        from core.alarm_catalog import find_alarm_by_tag
+        if isinstance(idx, int) and 0 <= idx < len(self.tags):
+            return find_alarm_by_tag(self.tags[idx])
+        return None
+
+    def get_clinical_name(self, idx: int) -> str:
+        """Devuelve el nombre clínico homologado o el display_name de fallback."""
+        entry = self.get_catalog_entry(idx)
+        if entry:
+            return entry["nombre_clinico"]
+        if isinstance(idx, int) and 0 <= idx < len(self.display_names):
+            return self.display_names[idx]
+        return ""
 
 

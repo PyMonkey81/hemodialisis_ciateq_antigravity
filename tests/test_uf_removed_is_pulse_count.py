@@ -4,8 +4,7 @@ Tests for UF Removed calculation based on pulse count only.
 UF Removed does NOT depend on time. It is simply:
 litros_removidos(pulsos) = round(pulsos × 0.94162 / 1000, 2)
 
-UF Goal depends on pump speed and therapy duration:
-uf_goal = ultraFilterPumpSpeed × (heparineTherapyHours + heparineTherapyMinutes/60)
+UF Goal is the stored total, not a value derived from telemetry.
 """
 
 import pytest
@@ -129,7 +128,7 @@ class TestDialysisScreenUFRemoved:
         
         Expected:
         - UF Removida: 0.35 L (from 372 pulses)
-        - Objetivo Total: 0.67 L (1.00 × (0 + 40/60))
+        - Objetivo Total: 3.00 L (objetivo guardado)
         """
         from gui.therapy.dialysis_screenV2 import DialysisScreen
 
@@ -142,6 +141,7 @@ class TestDialysisScreenUFRemoved:
         data = {
             "ultraFilterCycleCount": 372,
             "ultraFilterPumpSpeed": 1.00,
+            "uf_goal_liters": 3.00,
             "heparineTherapyHours": 0,
             "heparineTherapyMinutes": 40,
         }
@@ -152,7 +152,8 @@ class TestDialysisScreenUFRemoved:
         uf_goal_text = screen.uf_goal_val.text()
 
         assert "0.35" in uf_removed_text, f"Expected '0.35' in UF Removed, got '{uf_removed_text}'"
-        assert "0.67" in uf_goal_text, f"Expected '0.67' in UF Goal, got '{uf_goal_text}'"
+        assert "3.00" in uf_goal_text
+        assert "1.00" in screen.uf_rate_val.text()
 
     def test_dialysis_screen_uf_removed_does_not_increment_on_repeat_update(self):
         """Repeating update_values with same pulse count does NOT increment UF Removed.

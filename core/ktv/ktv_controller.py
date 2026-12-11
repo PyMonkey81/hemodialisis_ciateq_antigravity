@@ -4,8 +4,9 @@ from typing import Callable, Dict, Optional
 from PySide6.QtCore import QObject, QTimer, QDateTime, Signal # Import QObject, QTimer, QDateTime, Signal
 from core.ktv.ktv_grafcet import KtvGrafcet, KtvStep # Import KtvGrafcet and KtvStep
 from logic.ktv_calculator import CalculadoraKtV # Import CalculadoraKtV
-from core.state_manager import TreatmentPhase # Import TreatmentPhase
+from core.state_manager import GemmaState, TreatmentPhase # Import TreatmentPhase
 from logic.heitmann import heitmann # Import heitmann
+
 
 
 logger = logging.getLogger(__name__)
@@ -126,6 +127,11 @@ class KtvController(QObject): # KtvController ahora hereda de QObject
             self.schedule_info_updated.emit("Medición en curso...") # Indicar a la UI que hay una medición activa
             return
 
+        bioz_ok, bioz_reason = self._is_bioz_available()
+        if not bioz_ok:
+            self.schedule_info_updated.emit(bioz_reason)
+            return
+
         elapsed_seconds = self._get_elapsed_therapy_seconds()
 
         # Calcular la próxima medición solo cuando no exista programación activa.
@@ -200,6 +206,14 @@ class KtvController(QObject): # KtvController ahora hereda de QObject
             self.schedule_info_updated.emit(f"en {remaining_min} minutos")
 
 
+    def _is_bioz_available(self) -> tuple[bool, str]:
+        """Verifica habilitación y conexión real del controlador BioZ/Urea."""
+        if not self._bioz_urea_controller or not self._bioz_urea_controller.is_enabled():
+            return False, "Sensor BioZ deshabilitado"
+        if hasattr(self._bioz_urea_controller, "is_connected") and not self._bioz_urea_controller.is_connected():
+            return False, "Sensor BioZ sin conexión"
+        return True, ""
+
     def start_manual_measurement(self, is_automatic: bool = False) -> None:
         """Arranca la secuencia de medición Kt/V, con validaciones iniciales."""
         if not self.is_therapy_running():
@@ -210,9 +224,18 @@ class KtvController(QObject): # KtvController ahora hereda de QObject
             self._notify_user("Ya hay una medición de Kt/V en curso.", "warning", 3000)
             return
 
-        if not self._bioz_urea_controller or not self._bioz_urea_controller.is_enabled(): # Asumiendo .is_enabled()
-            self._notify_user("Controlador de Bioimpedancia/Urea no disponible o deshabilitado.", "error", 5000)
-            logger.warning("Intento de iniciar Kt/V sin controlador BioZ/Urea disponible.")
+        bioz_ok, bioz_reason = self._is_bioz_available()
+        if not bioz_ok:
+            if is_automatic:
+                self._next_automatic_measurement_time_s = float('inf')
+                self.schedule_info_updated.emit(bioz_reason)
+            else:
+                self._notify_user("Controlador de Bioimpedancia/Urea no disponible o deshabilitado.", "error", 5000)
+            logger.warning("Intento de iniciar Kt/V sin controlador BioZ/Urea disponible (%s).", bioz_reason)
+            return
+
+
+
             return
         
         # Configurar la bandera para que el grafcet sepa si es auto o manual
@@ -310,6 +333,10 @@ class KtvController(QObject): # KtvController ahora hereda de QObject
         self.schedule_info_updated.emit("Recalculando...")
         logger.info(f"[KtvController] Frecuencia automática de Kt/V establecida a {minutes} minutos.")
 
+    def get_automatic_frequency_minutes(self) -> int:
+        """Devuelve la frecuencia automática configurada en minutos (0 si deshabilitada)."""
+        return int(getattr(self, "_automatic_frequency_minutes", 0))
+
     def get_calculadora_ktv(self) -> CalculadoraKtV:
         """Devuelve la instancia de CalculadoraKtV."""
         return self.calculadora_ktv
@@ -325,6 +352,9 @@ class KtvController(QObject): # KtvController ahora hereda de QObject
     def is_therapy_running(self) -> bool:
         """Verifica si la terapia está en estado RUNNING en el main HMI."""
         if not self.main_window: return False
+        gemma_state = getattr(self.main_window.state, "current_gemma_state", None)
+        if gemma_state is not None:
+            return gemma_state in (GemmaState.F1, GemmaState.D3)
         return self.main_window.state.current_phase == TreatmentPhase.RUNNING
     
     def _get_elapsed_therapy_minutes(self) -> float:
@@ -473,7 +503,13 @@ class KtvController(QObject): # KtvController ahora hereda de QObject
         """Callback: Realiza el cálculo de Kt/V con acumulación correcta."""
         current_values = self._current_values_accessor()
         
-        qd = current_values.get("balanceChamberSetTiming", 500)  # ml/min
+        # balanceChamberSetTiming ya está en mL/min en current_values (convertido en update_value)
+        qd = float(current_values.get("balanceChamberSetTiming", 0) or 0)
+
+        # Si Qd es 0 o no está disponible, no calcular esa D
+        if qd <= 0:
+            logger.warning("[KtvController] balanceChamberSetTiming es 0 o no está disponible, omitiendo cálculo de Kt/V")
+            return
         qf = current_values.get("ultraFilterPumpSpeed", 10)  # L/h
         qb = current_values.get("bloodFlowVariableData", 300)  # ml/min
         r = current_values.get("recirculation_rate", 0.0)  # Factor de recirculación
@@ -605,11 +641,23 @@ class KtvController(QObject): # KtvController ahora hereda de QObject
             "on_error": self._on_grafcet_error,
         }
 
-    def update_app_state(self, phase: TreatmentPhase):
+    def update_app_state(self, phase: TreatmentPhase, gemma_state: GemmaState = None):
         """
         Método para informar al KtvController de cambios de fase globales en la aplicación.
         Utilizado para pausar/reanudar o abortar mediciones de Kt/V si el estado de la terapia cambia.
         """
+        if gemma_state is not None:
+            if gemma_state == GemmaState.A3:
+                self.pause_measurement()
+            elif gemma_state in (GemmaState.F1, GemmaState.D3):
+                self.resume_measurement()
+            else:
+                self.finalize_delivered_dose()
+                if gemma_state in (GemmaState.PZ, GemmaState.A1, GemmaState.A4, GemmaState.A6, GemmaState.F3):
+                    if self.grafcet.step not in (KtvStep.IDLE, KtvStep.FINISHED, KtvStep.ERROR):
+                        self.abort(f"Terapia finalizada/cambio de estado GEMMA a {gemma_state.code}")
+            return
+
         if phase == TreatmentPhase.PAUSED:
             self.pause_measurement()
         elif phase == TreatmentPhase.RUNNING:

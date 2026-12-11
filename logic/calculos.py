@@ -156,3 +156,25 @@ def convertir_ml_min_a_litros_h(ml_por_minuto: Optional[float]) -> float:
     except Exception as e:
         logger.error(f"Error en conversión mL/min → L/h: {e}")
         return 0.0
+
+
+def calcular_tasa_uf_desde_objetivo(
+    uf_goal_liters: Optional[float],
+    removed_liters: Optional[float],
+    remaining_minutes: Optional[float],
+) -> Optional[tuple[float, float]]:
+    """
+    Calcula la tasa de UF (L/h, mL/min) a partir del objetivo total (L),
+    los litros ya removidos (L) y los minutos restantes.
+    Retorna None si no queda tiempo (remaining_minutes <= 0).
+    """
+    mins = float(remaining_minutes or 0.0)
+    if mins <= 0.0:
+        return None
+    hours_left = mins / 60.0
+    goal = max(0.0, float(uf_goal_liters or 0.0))
+    removed = max(0.0, float(removed_liters or 0.0))
+    remaining_goal = max(0.0, goal - removed)
+    rate_l_h = remaining_goal / hours_left
+    ml_min = convertir_litros_h_a_ml_min(rate_l_h)
+    return round(rate_l_h, 2), ml_min

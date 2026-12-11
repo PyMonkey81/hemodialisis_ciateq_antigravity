@@ -54,6 +54,7 @@ from PySide6.QtWidgets import (
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QFont
 from gui.components.floating_message import FloatingMessage
+from gui.theme_manager import ThemeManager
 # from pyqtgraph import colors
 
 
@@ -120,11 +121,44 @@ class NumpadDialog(QDialog):
     }
 
 
-    def __init__(self, parent=None, initial_value: str = "", title: str = "Ingrese Valor", theme: str = "light"):
+    @classmethod
+    def _colors_from_theme_manager(cls) -> dict:
+        t = ThemeManager.get_tokens()
+        is_mono = bool(t.get("monochrome", False))
+        return {
+            "dialog_bg": t.get("bg_card", t.get("bg_main", "#ebebeb")),
+            "dialog_border": t.get("border_strong", t.get("border_card", "#9ca3af")),
+            "title_bg": t.get("bg_header", t.get("bg_card", "#ebebeb")),
+            "title_color": t.get("text_primary", "#1e293b"),
+            "display_bg": t.get("bg_card_alt", t.get("bg_card", "#ffffff")),
+            "display_color": t.get("text_primary", "#1e293b"),
+            "display_border": t.get("border_input", t.get("border_card", "#9ca3af")),
+            "button_bg": t.get("bg_card_alt", t.get("bg_card", "#f3f4f6")),
+            "button_color": t.get("text_primary", "#1e293b"),
+            "button_border": t.get("border_input", t.get("border_card", "#d1d5db")),
+            "button_hover": t.get("table_sel_bg", t.get("primary_hover", "#e5e7eb")),
+            "button_pressed": t.get("primary", "#22d3ee"),
+            "backspace_bg": t.get("bg_card_alt", "#D9E0E8") if is_mono else t.get("danger", "#ef4444"),
+            "backspace_color": t.get("text_primary", "#374151") if is_mono else "#ffffff",
+            "backspace_hover": t.get("primary_hover", "#dc2626"),
+            "backspace_pressed": t.get("primary_pressed", "#b91c1c"),
+            "cancel_bg": t.get("nav_btn_disabled", "#64748b"),
+            "cancel_color": t.get("text_primary", "#ffffff") if is_mono else "#ffffff",
+            "accept_bg": t.get("primary", "#22c55e") if is_mono else t.get("success", "#22c55e"),
+            "accept_color": t.get("text_primary", "#ffffff") if is_mono else "#ffffff",
+        }
+
+    def __init__(self, parent=None, initial_value: str = "", title: str = "Ingrese Valor", theme: str | None = None, allow_negative: bool = False, step=None, allow_decimal: bool = True):
         super().__init__(parent)
         self.setWindowTitle(title)
-        self.theme = theme  # ← AGREGAR
-        colors = self.THEMES[theme]  # ← AGREGAR
+        self.theme = theme
+        self.allow_negative = bool(allow_negative)
+        self.allow_decimal = bool(allow_decimal)
+        self.step = float(step) if step is not None else None
+        colors = self._colors_from_theme_manager() if theme is None else {
+            **self._colors_from_theme_manager(),
+            **self.THEMES.get(theme, {}),
+        }
 
 
         # Frameless + modal for full touch experience
@@ -187,12 +221,20 @@ class NumpadDialog(QDialog):
         keypad_layout = QGridLayout()
         keypad_layout.setSpacing(12)
 
-        keys = [
-            ('1', 0, 0), ('2', 0, 1), ('3', 0, 2),
-            ('4', 1, 0), ('5', 1, 1), ('6', 1, 2),
-            ('7', 2, 0), ('8', 2, 1), ('9', 2, 2),
-            ('.', 3, 0), ('0', 3, 1), ('⌫', 3, 2)
-        ]
+        if self.allow_negative:
+            keys = [
+                ('1', 0, 0), ('2', 0, 1), ('3', 0, 2),
+                ('4', 1, 0), ('5', 1, 1), ('6', 1, 2),
+                ('7', 2, 0), ('8', 2, 1), ('9', 2, 2),
+                ('+/−', 3, 0), ('.', 3, 1), ('0', 3, 2), ('⌫', 3, 3)
+            ]
+        else:
+            keys = [
+                ('1', 0, 0), ('2', 0, 1), ('3', 0, 2),
+                ('4', 1, 0), ('5', 1, 1), ('6', 1, 2),
+                ('7', 2, 0), ('8', 2, 1), ('9', 2, 2),
+                ('.', 3, 0), ('0', 3, 1), ('⌫', 3, 2)
+            ]
 
         button_font = QFont("Arial", 32, QFont.Bold)
 
@@ -227,12 +269,48 @@ class NumpadDialog(QDialog):
                         border: 2px solid {colors['button_border']};
                     }}
                     QPushButton:hover {{ background-color: {colors['button_hover']}; }}
-                    QPushButton:pressed {{ background-color: #22d3ee; border-color: #22d3ee; }}
+                    QPushButton:pressed {{ background-color: {colors['button_pressed']}; border-color: {colors['button_pressed']}; }}
                 """)
-                btn.clicked.connect(lambda _, k=key: self._add_digit(k))
+                if key == '+/−':
+                    btn.clicked.connect(self._toggle_sign)
+                else:
+                    if key == '.' and not self.allow_decimal:
+                        btn.setEnabled(False)
+                    btn.clicked.connect(lambda _, k=key: self._add_digit(k))
 
 
             keypad_layout.addWidget(btn, row, col)
+
+        if self.step is not None:
+            step_label = f"{int(self.step)}" if self.step.is_integer() else f"{self.step:g}"
+            step_col = 4 if self.allow_negative else 3
+            step_btn_style = f"""
+                QPushButton {{
+                    font-size: 26px;
+                    font-family: "Arial";
+                    font-weight: bold;
+                    background-color: {colors['button_bg']};
+                    color: {colors['button_color']};
+                    border-radius: 12px;
+                    border: 2px solid {colors['button_border']};
+                }}
+                QPushButton:hover {{ background-color: {colors['button_hover']}; }}
+                QPushButton:pressed {{ background-color: {colors['button_pressed']}; border-color: {colors['button_pressed']}; }}
+            """
+            self.btn_step_plus = QPushButton(f"+{step_label}")
+            self.btn_step_plus.setFixedSize(90, 90)
+            self.btn_step_plus.setFont(button_font)
+            self.btn_step_plus.setStyleSheet(step_btn_style)
+            self.btn_step_plus.clicked.connect(lambda: self._apply_step(self.step))
+
+            self.btn_step_minus = QPushButton(f"−{step_label}")
+            self.btn_step_minus.setFixedSize(90, 90)
+            self.btn_step_minus.setFont(button_font)
+            self.btn_step_minus.setStyleSheet(step_btn_style)
+            self.btn_step_minus.clicked.connect(lambda: self._apply_step(-self.step))
+
+            keypad_layout.addWidget(self.btn_step_plus, 0, step_col)
+            keypad_layout.addWidget(self.btn_step_minus, 1, step_col)
 
         main_layout.addLayout(keypad_layout)
 
@@ -243,18 +321,18 @@ class NumpadDialog(QDialog):
         cancel_btn = QPushButton("Cancelar")
         cancel_btn.setFixedHeight(70)
         cancel_btn.setFont(QFont("Arial", 24, QFont.Bold))
-        cancel_btn.setStyleSheet("""
-            QPushButton {
+        cancel_btn.setStyleSheet(f"""
+            QPushButton {{
                 font-size: 24px;
                 font-family: "Arial";
                 font-weight: bold;
-                background-color: #64748b;
-                color: #ffffff;
+                background-color: {colors['cancel_bg']};
+                color: {colors['cancel_color']};
                 border-radius: 12px;
                 border: none;
-            }
-            QPushButton:hover { background-color: #475569; }
-            QPushButton:pressed { background-color: #334155; }
+            }}
+            QPushButton:hover {{ background-color: {colors['button_hover']}; }}
+            QPushButton:pressed {{ background-color: {colors['button_pressed']}; }}
         """)
         cancel_btn.clicked.connect(self.reject)
         action_layout.addWidget(cancel_btn)
@@ -262,35 +340,68 @@ class NumpadDialog(QDialog):
         accept_btn = QPushButton("ACEPTAR")
         accept_btn.setFixedHeight(70)
         accept_btn.setFont(QFont("Arial", 24, QFont.Bold))
-        accept_btn.setStyleSheet("""
-            QPushButton {
+        accept_btn.setStyleSheet(f"""
+            QPushButton {{
                 font-size: 24px;
                 font-family: "Arial";
                 font-weight: bold;
-                background-color: #22c55e;
-                color: #ffffff;
+                background-color: {colors['accept_bg']};
+                color: {colors['accept_color']};
                 border-radius: 12px;
                 border: none;
-            }
-            QPushButton:hover { background-color: #16a34a; }
-            QPushButton:pressed { background-color: #15803d; }
+            }}
+            QPushButton:hover {{ background-color: {colors['button_hover']}; }}
+            QPushButton:pressed {{ background-color: {colors['button_pressed']}; }}
         """)
         accept_btn.clicked.connect(self.accept)
         action_layout.addWidget(accept_btn)
 
         main_layout.addLayout(action_layout)
 
+    def _toggle_sign(self):
+        """Alterna el signo cuando allow_negative es verdadero."""
+        if not self.allow_negative:
+            return
+        current_text = self.display.text()
+        if current_text.startswith("-"):
+            self.display.setText(current_text[1:])
+        else:
+            self.display.setText("-" + current_text)
+
+    def _apply_step(self, delta: float):
+        raw = self.display.text().strip()
+        if not raw or raw in ("-", "+"):
+            current = 0.0
+        else:
+            try:
+                current = float(raw)
+            except ValueError:
+                current = 0.0
+        result = current + float(delta)
+        if not self.allow_negative:
+            result = max(0.0, result)
+        if float(result).is_integer():
+            self.display.setText(str(int(round(result))))
+        else:
+            self.display.setText(f"{result:g}")
+
     def _add_digit(self, digit: str):
         """Append digit or decimal point to display."""
+        if digit in ("+/−", "+/-", "-"):
+            self._toggle_sign()
+            return
+
         current_text = self.display.text()
 
-        # Prevent multiple decimal points
-        if digit == '.' and '.' in current_text:
+        # Prevent decimal point when disallowed or already present
+        if digit == '.' and (not self.allow_decimal or '.' in current_text):
             return
 
         # Replace leading zero with new digit (unless it's a decimal)
         if current_text == "0" and digit != ".":
             current_text = ""
+        elif current_text == "-0" and digit != ".":
+            current_text = "-"
 
         self.display.setText(current_text + digit)
 
@@ -305,7 +416,7 @@ class NumpadDialog(QDialog):
         Returns 0 if empty or invalid.
         """
         text = self.display.text().strip()
-        if not text or text == ".":
+        if not text or text in (".", "-", "-."):
             return 0 # Default to int 0 if empty/invalid
 
         try:

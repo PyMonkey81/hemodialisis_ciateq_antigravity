@@ -31,9 +31,11 @@ class AlarmScreenConfig(QWidget):
     Muestra tanto variables numéricas (con límites) como booleanas (solo severidad).
     """
 
-    def __init__(self, config_manager: AlarmConfigManager, parent=None):
+    def __init__(self, config_manager: AlarmConfigManager, parent=None, write_setpoint_callback=None):
         super().__init__(parent)
+        self.parent_window = parent
         self.config_manager = config_manager
+        self.write_setpoint_callback = write_setpoint_callback
         self.inputs: Dict[str, dict] = {}   # tag -> {'min': widget, 'max': widget, 'level': widget, 'type': str}
         self.header_labels: List[QLabel] = []
         self.row_labels: List[QLabel] = []
@@ -46,6 +48,7 @@ class AlarmScreenConfig(QWidget):
         self.panel: QWidget | None = None
         self.btn_restore: QPushButton | None = None
         self.btn_save: QPushButton | None = None
+        self.btn_back: QPushButton | None = None
 
         self.setObjectName("AlarmScreenConfig")
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
@@ -166,6 +169,22 @@ class AlarmScreenConfig(QWidget):
         """
 
         btn_layout = QHBoxLayout()
+        self.btn_back = QPushButton("Regresar")
+        self.btn_back.setFixedSize(220, 60)
+        self.btn_back.setStyleSheet("""
+            QPushButton {
+                background: #64748B;
+                color: #ffffff;
+                font-size: 22px;
+                font-weight: bold;
+                border-radius: 8px;
+            }
+            QPushButton:hover { background: #475569; }
+            QPushButton:pressed { background: #334155; }
+        """)
+        if self.parent_window and hasattr(self.parent_window, "show_alarms_screen"):
+            self.btn_back.clicked.connect(self.parent_window.show_alarms_screen)
+
         self.btn_restore = QPushButton("Restaurar Todo")
         self.btn_restore.setFixedSize(180, 55)
         self.btn_restore.setStyleSheet(btn_style)
@@ -176,6 +195,7 @@ class AlarmScreenConfig(QWidget):
         self.btn_save.setStyleSheet(btn_style)
         self.btn_save.clicked.connect(self.save_configuration)
 
+        btn_layout.addWidget(self.btn_back)
         btn_layout.addStretch()
         btn_layout.addWidget(self.btn_restore)
         btn_layout.addWidget(self.btn_save)
@@ -254,7 +274,35 @@ class AlarmScreenConfig(QWidget):
                 # Guardamos la información del tipo
                 widget_dict = {'level': combo_level, 'type': var_type, 'lbl_name': lbl_name}
 
-                if var_type == "double":
+                if tag == "dialyConductivityAlarm":
+                    cond_min, cond_max = self.config_manager.get_limits(tag)
+                    if cond_min is None:
+                        cond_min = 0.0
+                    if cond_max is None:
+                        cond_max = 0.0
+
+                    min_edit = ClickableLineEdit(f"{cond_min:.1f}")
+                    max_edit = ClickableLineEdit(f"{cond_max:.1f}")
+                    min_edit.setStyleSheet(lineedit_style)
+                    max_edit.setStyleSheet(lineedit_style)
+                    min_edit.setFixedWidth(100)
+                    max_edit.setFixedWidth(100)
+
+                    min_edit.clicked.connect(
+                        lambda c=False, e=min_edit, t=tag, n=name, f="min": self.open_numpad_conductivity(e, t, n, f)
+                    )
+                    max_edit.clicked.connect(
+                        lambda c=False, e=max_edit, t=tag, n=name, f="max": self.open_numpad_conductivity(e, t, n, f)
+                    )
+
+                    self.grid_layout.addWidget(lbl_name, row, 0)
+                    self.grid_layout.addWidget(min_edit, row, 1)
+                    self.grid_layout.addWidget(max_edit, row, 2)
+                    self.grid_layout.addWidget(combo_level, row, 3)
+
+                    widget_dict.update({'min': min_edit, 'max': max_edit})
+
+                elif var_type == "double":
                     # Variables numéricas → mostrar límites
                     min_val, max_val = self.config_manager.get_limits(tag)
 
@@ -265,8 +313,8 @@ class AlarmScreenConfig(QWidget):
                     min_edit.setFixedWidth(100)
                     max_edit.setFixedWidth(100)
 
-                    min_edit.clicked.connect(lambda c=False, e=min_edit, t=label_short, f="min": self.open_numpad(e, t, f))
-                    max_edit.clicked.connect(lambda c=False, e=max_edit, t=label_short, f="max": self.open_numpad(e, t, f))
+                    min_edit.clicked.connect(lambda c=False, e=min_edit, t=tag, f="min": self.open_numpad(e, t, f))
+                    max_edit.clicked.connect(lambda c=False, e=max_edit, t=tag, f="max": self.open_numpad(e, t, f))
 
                     self.grid_layout.addWidget(lbl_name, row, 0)
                     self.grid_layout.addWidget(min_edit, row, 1)
@@ -293,16 +341,60 @@ class AlarmScreenConfig(QWidget):
                 self.inputs[tag] = widget_dict
                 row += 1
 
+    def open_numpad_conductivity(self, line_edit, tag, param_name, field):
+        """Abre el numpad para conductividad (permite negativos)"""
+        dialog = NumpadDialog(
+            self,
+            initial_value="",
+            title=f"Límite {field.upper()} \n {param_name}",
+            allow_negative=True,
+        )
+        if dialog.exec():
+            val = dialog.get_value()
+            line_edit.setText(f"{val:.1f}")
+
+    def _get_variable_info(self, tag: str) -> dict:
+        for group in VARIABLES.values():
+            if isinstance(group, dict):
+                for info in group.values():
+                    if info.get("tag") == tag or info.get("label") == tag:
+                        return info
+        if hasattr(self.config_manager, "_get_default_info_from_variables_map"):
+            info = self.config_manager._get_default_info_from_variables_map(tag)
+            if isinstance(info, dict):
+                return info
+        return {}
+
     def open_numpad(self, line_edit, tag, field):
-        # dialog = NumpadDialog(self, initial_value=line_edit.text(), 
-                            #  title=f"Límite {field.upper()} \n {tag}")
-        dialog = NumpadDialog(self, initial_value="", 
-                             title=f"Límite {field.upper()} \n {tag}")
+        info = self._get_variable_info(tag)
+        resolved_tag = info.get("tag", tag)
+        param_name = info.get("name") or info.get("label") or tag
+
+        min_allowed = 0.0
+        limites = info.get("limites")
+        if isinstance(limites, (list, tuple)) and len(limites) == 2:
+            try:
+                min_allowed = float(limites[0])
+            except (TypeError, ValueError):
+                min_allowed = 0.0
+        elif hasattr(self.config_manager, "get_default_limits_from_variables_map"):
+            try:
+                min_allowed, _ = self.config_manager.get_default_limits_from_variables_map(resolved_tag)
+            except Exception:
+                min_allowed = 0.0
+
+        allow_negative = min_allowed < 0
+
+        dialog = NumpadDialog(
+            self,
+            initial_value="",
+            title=f"Límite {field.upper()} \n {param_name}",
+            allow_negative=allow_negative,
+        )
         
         if dialog.exec():
             val = dialog.get_value()
             line_edit.setText(f"{val:.1f}")
-            # line_edit.setText(" ")
 
     def show_floating_message(self, text: str, timeout_ms: int = 3800):
         """Método genérico (recomendado)"""
@@ -332,28 +424,103 @@ class AlarmScreenConfig(QWidget):
             self._floating_msg = FloatingMessage(self)
         self._floating_msg.show_error_message(text, timeout_ms)
         
+    def _read_input_limits(self, tag: str):
+        if tag not in self.inputs:
+            return None, None
+        widgets = self.inputs[tag]
+        try:
+            min_val = float(widgets['min'].text())
+        except (ValueError, KeyError, TypeError, AttributeError):
+            min_val = None
+        try:
+            max_val = float(widgets['max'].text())
+        except (ValueError, KeyError, TypeError, AttributeError):
+            max_val = None
+        return min_val, max_val
+
     def save_configuration(self):
+        """Guarda la configuración de alarmas: primero valida todas las filas,
+        luego guarda en JSON, finalmente escribe los límites de presión al dispositivo."""
+        # PASO 1: Validar todas las filas sin guardar nada
+        for tag, widgets in self.inputs.items():
+            try:
+                if widgets.get('type') == "double" or tag == "dialyConductivityAlarm":
+                    min_v = float(widgets['min'].text())
+                    max_v = float(widgets['max'].text())
+
+                    if min_v >= max_v:
+                        param_name = (
+                            self.config_manager.get_parameter_name(tag)
+                            if hasattr(self.config_manager, "get_parameter_name")
+                            else tag
+                        )
+                        self.show_warning_message(f"{param_name}: límite inferior debe ser menor que el superior.", timeout_ms=2000)
+                        return
+
+            except ValueError:
+                param_name = (
+                    self.config_manager.get_parameter_name(tag)
+                    if hasattr(self.config_manager, "get_parameter_name")
+                    else tag
+                )
+                self.show_error_message(f"{param_name}: valor inválido.", timeout_ms=3000)
+                return
+
+        # PASO 2: Si toda validación pasó, guardar severidad y límites
         for tag, widgets in self.inputs.items():
             try:
                 level = widgets['level'].currentText()
                 self.config_manager.set_severity(tag, level)
 
-                # Solo guardar límites si es variable numérica
-                if widgets.get('type') == "double":
+                if widgets.get('type') == "double" or tag == "dialyConductivityAlarm":
                     min_v = float(widgets['min'].text())
                     max_v = float(widgets['max'].text())
-
-                    if min_v >= max_v:
-                        
-                        self.show_warning_message("Límite inferior debe ser menor que el superior.", timeout_ms=2000)
-                        return
-
                     self.config_manager.set_limits(tag, min_v, max_v)
 
             except ValueError:
-                self.show_error_message(f"Valor inválido en {tag}.", timeout_ms=3000)
+                param_name = (
+                    self.config_manager.get_parameter_name(tag)
+                    if hasattr(self.config_manager, "get_parameter_name")
+                    else tag
+                )
+                self.show_error_message(f"{param_name}: valor inválido.", timeout_ms=3000)
                 return
+
+        # PASO 3: Guardar en QSettings
         self.config_manager.save_config()
+
+        # PASO 4: Leer valores de las casillas para escribir al dispositivo
+        try:
+            art_min, art_max = self._read_input_limits("bloodArteryPressureData")
+            ven_min, ven_max = self._read_input_limits("bloodVenousPressureData")
+            ptm_min, ptm_max = self._read_input_limits("CALC_PTM")
+            water_min, water_max = self._read_input_limits("dialyLineWaterPresData")
+            if "dialyConductivityAlarm" in self.inputs:
+                cond_min_text = self.inputs["dialyConductivityAlarm"]['min'].text().strip()
+                cond_max_text = self.inputs["dialyConductivityAlarm"]['max'].text().strip()
+                if cond_min_text and cond_max_text:
+                    cond_min = float(cond_min_text)
+                    cond_max = float(cond_max_text)
+                else:
+                    cond_min, cond_max = None, None
+            else:
+                cond_min, cond_max = None, None
+
+            if self.write_setpoint_callback:
+                self.write_setpoint_callback(
+                    art_min, art_max, ven_min, ven_max, ptm_min, ptm_max,
+                    water_min, water_max, cond_min, cond_max
+                )
+
+        except (ValueError, KeyError) as e:
+            logger.warning(f"Error leyendo valores de casillas para escribir alarmas: {e}")
+
+        art_gauge = getattr(self.parent_window, "arterial_pressure_gauge", None)
+        if art_gauge is not None and hasattr(art_gauge, "set_pressure_limits"):
+            lim_min, lim_max = self.config_manager.get_limits("bloodArteryPressureData")
+            if lim_min is not None and lim_max is not None:
+                art_gauge.set_pressure_limits(lim_min, lim_max)
+
         self.show_success_message("Configuración de alarmas guardada correctamente.", timeout_ms=2000)
 
     def restore_all_defaults(self):
@@ -372,16 +539,52 @@ class AlarmScreenConfig(QWidget):
             widgets['level'].setCurrentText(default_severity)
             self.config_manager.set_severity(tag, default_severity)
 
-            # Restaurar límites si es numérica
-            if widgets.get('type') == "double":
+            # Restaurar límites si es numérica o dialyConductivityAlarm
+            if widgets.get('type') == "double" or tag == "dialyConductivityAlarm":
                 default_min, default_max = self.config_manager.get_default_limits_from_variables_map(tag)
+                if default_min is None:
+                    default_min = 0.0
+                if default_max is None:
+                    default_max = 0.0
                 widgets['min'].setText(f"{default_min:.1f}")
                 widgets['max'].setText(f"{default_max:.1f}")
                 self.config_manager.set_limits(tag, default_min, default_max)
         
         # Guardar todos los cambios al archivo JSON
         self.config_manager.save_config()
-        
+
+        # Escribir límites de presión arterial, venosa, PTM, agua y conductividad al dispositivo
+        try:
+            art_min, art_max = self._read_input_limits("bloodArteryPressureData")
+            ven_min, ven_max = self._read_input_limits("bloodVenousPressureData")
+            ptm_min, ptm_max = self._read_input_limits("CALC_PTM")
+            water_min, water_max = self._read_input_limits("dialyLineWaterPresData")
+            if "dialyConductivityAlarm" in self.inputs:
+                cond_min_text = self.inputs["dialyConductivityAlarm"]['min'].text().strip()
+                cond_max_text = self.inputs["dialyConductivityAlarm"]['max'].text().strip()
+                if cond_min_text and cond_max_text:
+                    cond_min = float(cond_min_text)
+                    cond_max = float(cond_max_text)
+                else:
+                    cond_min, cond_max = None, None
+            else:
+                cond_min, cond_max = None, None
+
+            if self.write_setpoint_callback:
+                self.write_setpoint_callback(
+                    art_min, art_max, ven_min, ven_max, ptm_min, ptm_max,
+                    water_min, water_max, cond_min, cond_max
+                )
+
+        except (ValueError, KeyError) as e:
+            logger.warning(f"Error leyendo valores de casillas para escribir alarmas en restore_all_defaults: {e}")
+
+        art_gauge = getattr(self.parent_window, "arterial_pressure_gauge", None)
+        if art_gauge is not None and hasattr(art_gauge, "set_pressure_limits"):
+            lim_min, lim_max = self.config_manager.get_limits("bloodArteryPressureData")
+            if lim_min is not None and lim_max is not None:
+                art_gauge.set_pressure_limits(lim_min, lim_max)
+
         self.show_info_message("Todos los límites y niveles han sido restaurados a sus valores por defecto.", timeout_ms=2000)
 
     def clear_layout(self, layout):
@@ -553,4 +756,3 @@ class AlarmScreenConfig(QWidget):
         super().showEvent(event)
         self.apply_theme_styles(ThemeManager.instance().current_theme_name)
         self.setFocus()
-

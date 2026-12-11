@@ -27,3 +27,12 @@ class NetworkConfigScreen(QWidget):
         titulo.setStyleSheet("color: #ffffff; font-size: 18px; font-weight: bold;")
         titulo.setAlignment(Qt.AlignCenter)
         layout.addWidget(titulo, 0, 0, 1, 4)
+
+        close_row = QHBoxLayout()
+        close_row.addStretch()
+        self.btn_close = QPushButton("Cerrar")
+        self.btn_close.setFixedSize(180, 52)
+        if self.parent_window and hasattr(self.parent_window, "show_options_screen"):
+            self.btn_close.clicked.connect(self.parent_window.show_options_screen)
+        close_row.addWidget(self.btn_close)
+        layout.addLayout(close_row, 1, 0, 1, 4)

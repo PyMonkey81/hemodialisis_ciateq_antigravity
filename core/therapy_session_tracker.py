@@ -213,8 +213,7 @@ class TherapySessionTracker:
             or current_values.get("dialyCondControlSetPoint")
             or 13.8
         )
-        uf_speed_ml_min = float(current_values.get("ultraFilterPumpSpeed", 0.0) or 0.0)
-        uf_rate_lh = round((uf_speed_ml_min * 60.0) / 1000.0, 2)
+        uf_rate_lh = round(float(current_values.get("ultraFilterPumpSpeed", 0.0) or 0.0), 2)
 
         # Integrar sangre procesada: Qb (mL/min) * (dt_s / 60) / 1000 -> Litros
         if qb > 0 and dt_s > 0:
@@ -308,8 +307,7 @@ class TherapySessionTracker:
             or current_values.get("dialyCondControlSetPoint")
             or 13.8
         )
-        uf_speed_ml_min = float(current_values.get("ultraFilterPumpSpeed", 0.0) or 0.0)
-        uf_rate_lh = round((uf_speed_ml_min * 60.0) / 1000.0, 2)
+        uf_rate_lh = round(float(current_values.get("ultraFilterPumpSpeed", 0.0) or 0.0), 2)
 
         snap = MonitoringSnapshot(
             index=len(self.snapshots) + 1,

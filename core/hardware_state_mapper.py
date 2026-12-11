@@ -4,13 +4,14 @@ Traductor centralizado entre estados del hardware y fases de la aplicación.
 """
 
 import logging
-from core.state_manager import TreatmentPhase
+from typing import Tuple
+from core.state_manager import GemmaState, TreatmentPhase
 
 logger = logging.getLogger(__name__)
 
 
 class HardwareStateMapper:
-    """Mapeo oficial y único de estados del hardware"""
+    """Mapeo oficial y único de estados del hardware hacia GEMMA y TreatmentPhase."""
 
     STATUS_TO_PHASE = {
         1: TreatmentPhase.IDLE,
@@ -20,7 +21,40 @@ class HardwareStateMapper:
         16: TreatmentPhase.IDLE,
     }
 
+    STATUS_TO_GEMMA = {
+        1: GemmaState.A1,    # ESPERA
+        9: GemmaState.D3,    # Bypass (modo degradado)
+        10: GemmaState.A4,   # Cerrado (parada obtenida)
+        12: GemmaState.D3,   # Ultrafilt. Off (modo degradado)
+        13: GemmaState.F2,   # LISTO PARA INICIAR (subfase READY)
+        14: GemmaState.F1,   # TERAPIA EN CURSO
+        15: GemmaState.A3,   # PAUSA
+        16: GemmaState.A4,   # TRATAMIENTO DETENIDO
+    }
+
     PREPARING_STATUSES = set(range(2, 13))
+
+    @staticmethod
+    def get_gemma_state(status_code: int, treatment_mode: int = 0) -> Tuple[GemmaState, TreatmentPhase, str]:
+        """Devuelve (GemmaState, TreatmentPhase, substate_text) para un código de hardware."""
+        code = int(status_code)
+        mode = int(treatment_mode)
+        display_text = HardwareStateMapper.get_display_text(code, mode)
+
+        if mode == 3:
+            if code == 6:
+                return GemmaState.F3, TreatmentPhase.CLEANING, display_text
+            if code in (2, 3, 4, 5):
+                return GemmaState.F3, TreatmentPhase.PREPARING, display_text
+
+        phase = HardwareStateMapper.get_phase(code, mode)
+        if code in HardwareStateMapper.STATUS_TO_GEMMA:
+            return HardwareStateMapper.STATUS_TO_GEMMA[code], phase, display_text
+
+        if code in HardwareStateMapper.PREPARING_STATUSES:
+            return GemmaState.F2, phase, display_text
+
+        return GemmaState.A1, phase, display_text
 
     @staticmethod
     def get_phase(status_code: int, treatment_mode: int = 0) -> TreatmentPhase:

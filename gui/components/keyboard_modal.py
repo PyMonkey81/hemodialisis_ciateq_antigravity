@@ -6,6 +6,7 @@ from PySide6.QtWidgets import (
 )
 from PySide6.QtCore import Qt, QSize
 from PySide6.QtGui import QFont
+from gui.theme_manager import ThemeManager
 
 class KeyboardDialog(QDialog):
     """
@@ -85,13 +86,49 @@ class KeyboardDialog(QDialog):
         }
     }
 
-    def __init__(self, parent=None, initial_text: str = "", title: str = "Ingrese Texto", theme: str = "light"):
+    @classmethod
+    def _colors_from_theme_manager(cls) -> dict:
+        t = ThemeManager.get_tokens()
+        is_mono = bool(t.get("monochrome", False))
+        return {
+            "dialog_bg": t.get("bg_card", t.get("bg_main", "#ebebeb")),
+            "dialog_border": t.get("border_strong", t.get("border_card", "#9ca3af")),
+            "title_bg": t.get("bg_header", t.get("bg_card", "#ebebeb")),
+            "title_color": t.get("text_primary", "#1e293b"),
+            "display_bg": t.get("bg_card_alt", t.get("bg_card", "#ffffff")),
+            "display_color": t.get("text_primary", "#1e293b"),
+            "display_border": t.get("border_input", t.get("border_card", "#9ca3af")),
+            "btn_normal_bg": t.get("bg_card_alt", t.get("bg_card", "#f3f4f6")),
+            "btn_normal_color": t.get("text_primary", "#1e293b"),
+            "btn_normal_border": t.get("border_input", t.get("border_card", "#d1d5db")),
+            "btn_normal_hover": t.get("table_sel_bg", t.get("primary_hover", "#e5e7eb")),
+            "btn_normal_pressed": t.get("primary", "#22d3ee"),
+            "btn_func_bg": t.get("bg_header", "#d1d5db"),
+            "btn_func_color": t.get("text_primary", "#1e293b"),
+            "btn_func_pressed_bg": t.get("primary", "#9ca3af"),
+            "btn_func_pressed_color": t.get("text_primary", "#ffffff") if is_mono else "#ffffff",
+            "btn_danger_bg": t.get("bg_card_alt", "#D9E0E8") if is_mono else t.get("danger", "#ef4444"),
+            "btn_danger_color": t.get("text_primary", "#374151") if is_mono else "#ffffff",
+            "btn_danger_hover": t.get("primary_hover", "#dc2626"),
+            "btn_danger_pressed": t.get("primary_pressed", "#b91c1c"),
+            "btn_cancel_bg": t.get("nav_btn_disabled", "#64748b"),
+            "btn_cancel_color": t.get("text_primary", "#ffffff") if is_mono else "#ffffff",
+            "btn_cancel_hover": t.get("primary_hover", "#475569"),
+            "btn_cancel_pressed": t.get("primary_pressed", "#334155"),
+            "shift_active_bg": t.get("primary", "#22d3ee"),
+            "shift_active_color": t.get("text_primary", "#1e293b") if is_mono else "#ffffff",
+        }
+
+    def __init__(self, parent=None, initial_text: str = "", title: str = "Ingrese Texto", theme: str | None = None):
         super().__init__(parent)
         self.setWindowTitle(title)
 
-        # Cargar colores del tema seleccionado
+        # Cargar colores del tema activo en ThemeManager (o override explícito)
         self.theme = theme
-        self.colors = self.THEMES[theme]
+        self.colors = self._colors_from_theme_manager() if theme is None else {
+            **self._colors_from_theme_manager(),
+            **self.THEMES.get(theme, {}),
+        }
 
         # Configuración de ventana (Modal, sin bordes)
         self.setWindowFlags(Qt.FramelessWindowHint | Qt.Dialog)

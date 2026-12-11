@@ -66,6 +66,9 @@ from gui.components.numpad_modal import NumpadDialog
 from gui.configuration.alarm_limits import AlarmLimitsManager
 from gui.components.floating_message import FloatingMessage
 from gui.components.floating_confirm import FloatingConfirmDialog
+from core.alarm_catalog import find_alarm_by_name, find_alarm_by_tag
+from utilities.platform_runtime import get_runtime_data_path
+from pathlib import Path
 from typing import Dict
 import json 
 
@@ -74,7 +77,7 @@ import json
 import logging
 logger = logging.getLogger(__name__)
 
-PATH_ALAMRS_LOG = "logs/alarms_log.json"  # Archivo para guardar el historial de eventos de alarmas
+PATH_ALAMRS_LOG = str(get_runtime_data_path("logs", "alarms_log.json"))  # Archivo para guardar el historial de eventos de alarmas
 
 class AlarmsScreen(QWidget):
     """
@@ -97,7 +100,7 @@ class AlarmsScreen(QWidget):
         # self.history_data = self._load_history_from_file()  # Cargar historial existente desde el archivo JSON
         # self._refresh_history_display()  # Mostrar el historial cargado al iniciar la pantalla
 
-        self.history_file = "logs/alarm_history.json"
+        self.history_file = str(get_runtime_data_path("logs", "alarm_history.json"))
         self.max_history_entries = 1000
         self.history_data = self._load_history_from_file()
         
@@ -260,8 +263,28 @@ class AlarmsScreen(QWidget):
         if self.parent_window and hasattr(self.parent_window, 'show_alarm_config_limits_screen'):
             self.btn_config_limits.clicked.connect(self.parent_window.show_alarm_config_limits_screen)
 
-        # Contenedor horizontal para alinear los 3 botones en una sola línea
+        # Botón Regresar (a la izquierda de RESET, en el hueco del stretch)
+        self.btn_back = QPushButton("Regresar")
+        self.btn_back.setFixedSize(220, 60)
+        self.btn_back.setStyleSheet("""
+            QPushButton {
+                background: #64748B;
+                color: #ffffff;
+                font-size: 22px;
+                font-weight: bold;
+                border-radius: 8px;
+            }
+            QPushButton:hover { background: #475569; }
+            QPushButton:pressed { background: #334155; }
+        """)
+        if self.parent_window and hasattr(self.parent_window, 'return_from_alarms_screen'):
+            self.btn_back.clicked.connect(self.parent_window.return_from_alarms_screen)
+        elif self.parent_window and hasattr(self.parent_window, 'show_dialysis_screen'):
+            self.btn_back.clicked.connect(self.parent_window.show_dialysis_screen)
+
+        # Contenedor horizontal para alinear los botones en una sola línea
         action_buttons_h_layout = QHBoxLayout()
+        action_buttons_h_layout.addWidget(self.btn_back)
         action_buttons_h_layout.addStretch()  # Empuja todo hacia la derecha
         action_buttons_h_layout.addWidget(self.btn_reset_pumps)
         action_buttons_h_layout.addWidget(self.btn_ack_all)
@@ -370,20 +393,36 @@ class AlarmsScreen(QWidget):
         current_time = QTime.currentTime().toString("hh:mm:ss")
 
         if is_active:
+            catalog_entry = None
+            if self.alarm_system is not None and hasattr(self.alarm_system, "get_catalog_entry"):
+                catalog_entry = self.alarm_system.get_catalog_entry(idx)
+            if catalog_entry is None:
+                catalog_entry = find_alarm_by_tag(name) or find_alarm_by_name(name)
+            if catalog_entry is None and "CORTE DE ENERG" in str(name or "").upper():
+                catalog_entry = find_alarm_by_tag("POWER_OUTAGE_ALARM")
+            catalog_id = catalog_entry["id"] if catalog_entry else ""
+            clinical_name = catalog_entry["nombre_clinico"] if catalog_entry else name
+            action_text = catalog_entry["accion_personal"] if catalog_entry else ""
+
             # Si la alarma se activa
             if name in self.active_alarms:
-                
                 self.active_alarms[name]['value'] = value
                 self.active_alarms[name]['level'] = level
                 self.active_alarms[name]['time'] = current_time
                 self.active_alarms[name]['acked'] = False # IMPORTANTE: Resetea a NO reconocida
+                self.active_alarms[name]['catalog_id'] = catalog_id
+                self.active_alarms[name]['clinical_name'] = clinical_name
+                self.active_alarms[name]['action'] = action_text
             else:
                 # Es una alarma nueva o se había normalizado y ahora se activa de nuevo
                 self.active_alarms[name] = {
                     'value': value,
                     'level': level,
                     'time': current_time,
-                    'acked': False # Siempre se agrega como NO reconocida
+                    'acked': False, # Siempre se agrega como NO reconocida
+                    'catalog_id': catalog_id,
+                    'clinical_name': clinical_name,
+                    'action': action_text,
                 }
             self._append_to_history(f"ACTIVADA: {name}", value, level, current_time)
 
@@ -409,16 +448,17 @@ class AlarmsScreen(QWidget):
         """
         if not self.active_alarms:
             # QMessageBox.information(self, "Información", "No hay alarmas activas para reconocer.")
-            
-            self.show_info_message("No hay alarmas activas para reconocer.", 3000)
+            if self.parent_window and hasattr(self.parent_window, 'show_info_message'):
+                self.parent_window.show_info_message("No hay alarmas activas para reconocer.", 3000)
             return
 
         unacked_count = sum(1 for data in self.active_alarms.values() if not data['acked'])
         if unacked_count == 0:
             # QMessageBox.information(self, "Información", "Todas las alarmas activas ya están reconocidas.")
-            self.show_info_message("Todas las alarmas activas ya están reconocidas.", 3000)
+            if self.parent_window and hasattr(self.parent_window, 'show_info_message'):
+                self.parent_window.show_info_message("Todas las alarmas activas ya están reconocidas.", 3000)
             return
-        dialog = FloatingConfirmDialog(self)
+        dialog = FloatingConfirmDialog(self.window())
         message = f"¿Estás seguro de reconocer {unacked_count} alarma(s) activa(s) y silenciar?"
         reply = dialog.show_confirm(message, accept_text="Sí, Reconocer", cancel_text="Cancelar")
         
@@ -443,10 +483,20 @@ class AlarmsScreen(QWidget):
                 self._append_to_history("Operador reconoció alarmas activas y silenció buzzer", 
                                       None, "info", QTime.currentTime().toString("hh:mm:ss"))
                 
-               
-                self.show_info_message(f"{unacked_count} alarma(s) reconocida(s). Buzzer silenciado.", 4000)
-        else:            
-            self.show_info_message("Reconocimiento de alarmas cancelado.", 3000)
+                if self.parent_window and hasattr(self.parent_window, 'show_info_message'):
+                    self.parent_window.show_info_message(f"{unacked_count} alarma(s) reconocida(s). Buzzer silenciado.", 4000)
+
+                state = getattr(self.parent_window, "state", None) if self.parent_window else None
+                if (
+                    state is not None
+                    and hasattr(state, "recover_from_fault")
+                    and getattr(state, "current_gemma_state", None) is not None
+                    and state.current_gemma_state.code == "A5"
+                ):
+                    state.recover_from_fault(resume_to_pause=False, reason="Operador reconoció alarmas en A5")
+        else:
+            if self.parent_window and hasattr(self.parent_window, 'show_info_message'):
+                self.parent_window.show_info_message("Reconocimiento de alarmas cancelado.", 3000)
 
     def show_floating_message(self, text: str, timeout_ms: int = 3800):
         """Método genérico (recomendado)"""
@@ -551,15 +601,26 @@ class AlarmsScreen(QWidget):
                 border_color = base_color # Borde con color de la alarma
 
             # Construcción de la tarjeta HTML para la alarma
+            cat_id = data.get("catalog_id") or ""
+            clin_name = data.get("clinical_name") or name
+            title_display = f"{cat_id} · {clin_name}" if cat_id else clin_name
+            action_text = data.get("action") or ""
+            action_row = (
+                f'<tr><td colspan="4" style="color:#334155; font-size:16px; padding-top:4px;">'
+                f'<b>Acción:</b> {action_text}</td></tr>'
+                if action_text
+                else ""
+            )
             html += f"""
             <div style="border: 2px solid {border_color}; border-radius: 8px; margin-bottom: 8px; padding: 10px; {bg_style}">
                 <table width="100%" style="border-collapse: collapse;">
                     <tr>
                         <td width="15%" style="color:{text_color}; font-weight:bold; font-size:18px; padding: 2px;">{time_str}</td>
-                        <td width="55%" style="color:{text_color}; font-weight:bold; font-size:22px; padding: 2px;">{name}</td>
+                        <td width="55%" style="color:{text_color}; font-weight:bold; font-size:22px; padding: 2px;">{title_display}</td>
                         <td width="15%" style="color:#333333; font-size:22px; text-align:right; padding: 2px;">{val}</td>
                         <td width="15%" style="color:{text_color}; font-weight:bold; text-align:right; font-size:16px; padding: 2px;">{status_icon}</td>
                     </tr>
+                    {action_row}
                 </table>
             </div>
             """
@@ -584,10 +645,9 @@ class AlarmsScreen(QWidget):
 
         # 3. Guardar a archivo JSON
         try:
-            history_dir = os.path.dirname(self.history_file)
-            if history_dir:
-                os.makedirs(history_dir, exist_ok=True)
-            with open(self.history_file, 'w', encoding='utf-8') as f:
+            history_path = Path(self.history_file)
+            history_path.parent.mkdir(parents=True, exist_ok=True)
+            with open(history_path, 'w', encoding='utf-8') as f:
                 json.dump(self.history_data, f, indent=4)
         except Exception as e:
             logger.error(f"Error guardando historial: {e}")
@@ -703,6 +763,20 @@ class AlarmsScreen(QWidget):
                 QPushButton:pressed { background: #B0B8C4; }
                 QPushButton:disabled { background: #E5E7EB; color: #B0B8C2; border: 1px solid #D1D5DB; }
             """
+            if hasattr(self, "btn_back"):
+                self.btn_back.setStyleSheet(btn_mono)
+            if hasattr(self, "btn_back"):
+                self.btn_back.setStyleSheet("""
+                    QPushButton {
+                        font-size: 22px;
+                        font-weight: bold;
+                        background: #64748b;
+                        color: white;
+                        border-radius: 10px;
+                        padding: 8px;
+                    }
+                    QPushButton:hover { background: #475569; }
+                """)
             if hasattr(self, "btn_ack_all"):
                 self.btn_ack_all.setStyleSheet(btn_mono)
             if hasattr(self, "btn_reset_pumps"):
@@ -747,6 +821,20 @@ class AlarmsScreen(QWidget):
                 QPushButton:hover {{ background: {tokens.get('primary_hover', '#60a5fa')}; }}
                 QPushButton:disabled {{ background: {tokens.get('btn_disabled_bg', '#334155')}; color: {tokens.get('btn_disabled_text', '#64748b')}; }}
             """
+            if hasattr(self, "btn_back"):
+                self.btn_back.setStyleSheet(btn_dark)
+            if hasattr(self, "btn_back"):
+                self.btn_back.setStyleSheet("""
+                    QPushButton {
+                        font-size: 22px;
+                        font-weight: bold;
+                        background: #64748b;
+                        color: white;
+                        border-radius: 10px;
+                        padding: 8px;
+                    }
+                    QPushButton:hover { background: #475569; }
+                """)
             if hasattr(self, "btn_ack_all"):
                 self.btn_ack_all.setStyleSheet(btn_dark)
             if hasattr(self, "btn_reset_pumps"):
@@ -778,6 +866,18 @@ class AlarmsScreen(QWidget):
                     border: 1px solid #DDDDDD;
                     border-radius: 10px;
                     padding: 15px;
+                """)
+            if hasattr(self, "btn_back"):
+                self.btn_back.setStyleSheet("""
+                    QPushButton {
+                        font-size: 22px;
+                        font-weight: bold;
+                        background: #64748b;
+                        color: white;
+                        border-radius: 10px;
+                        padding: 8px;
+                    }
+                    QPushButton:hover { background: #475569; }
                 """)
             if hasattr(self, "btn_ack_all"):
                 self.btn_ack_all.setStyleSheet("""

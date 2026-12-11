@@ -1,0 +1,10 @@
+{
+    "nibp": {
+        "method": 3,
+        "start_pressure_mmhg": 180,
+        "auto_during_therapy": true,
+        "interval_min": 10,
+        "spo2_enabled": false
+    },
+    "ktv_automatic_frequency_minutes": 15
+}

@@ -58,6 +58,9 @@ class HeparinConfigScreen(QWidget):
         self._selected_flujo_index = 1
         self._selected_heparin_flow_index = 1
         self._selected_syringe_index = 0
+        self._pending_bolus_start_dosage = None
+        self._pending_bolus_volume = 0.0
+        self._heparin_depleted_alert_shown = False
         self._field_labels = []
         self._ctrl_buttons = []
 
@@ -164,7 +167,7 @@ class HeparinConfigScreen(QWidget):
         # Campos
         fields = [
             # ("Vol. Dosis Heparina (ml):", "heparineTherapyDosage", "input_heparin"),
-            ("Flujo Heparina (ml/h):", None, "heparin_flow_combo"), 
+            ("Flujo Heparina (ml/h):", "heparineTherapyFlow", "input_heparin_flow"), 
             ("Tamaño de Jeringa:", None, "syringe_combo"),
             ("Vol. Heparina en Jeringa (ml):", "heparineSyringeVolume", "input_vol_hep"),
             ("Tiempo Heparina (hh:mm):", None, "input_heparin_auto_stop"),
@@ -190,6 +193,11 @@ class HeparinConfigScreen(QWidget):
                             HEPARIN_AUTO_STOP_MINUTES_TAG, "Paro automático heparina"
                         )
                     )
+                elif "flow" in widget_name:
+                    w.clicked.connect(
+                        lambda t="heparineTherapyFlow", wd=w, tit="Flujo Heparina (ml/h)": 
+                        self.open_numpad(t, wd, tit)
+                    )
                 else:
                     title_map = {
                         "input_heparin": "Dosis Heparina",
@@ -199,12 +207,6 @@ class HeparinConfigScreen(QWidget):
                         lambda t=tag, wd=w, tit=title_map.get(widget_name, ""): 
                         self.open_numpad(t, wd, tit)
                     )
-                setattr(self, widget_name, w)
-
-            elif widget_name == "heparin_flow_combo":
-                w = QComboBox()
-                w.addItems(["1.0", "2.0", "3.0", "4.0"])
-                w.currentIndexChanged.connect(self._on_flow_hep_changed)
                 setattr(self, widget_name, w)
 
             elif widget_name == "syringe_combo":
@@ -296,30 +298,28 @@ class HeparinConfigScreen(QWidget):
         self._apply_disabled_styles(heparin_enabled)
 
 
-    def _on_flow_hep_changed(self, index):  
-        self._selected_heparin_flow_index = index
-        if hasattr(self, "heparin_flow_combo") and self.heparin_flow_combo is not None:
-            flujo_value = float(self.heparin_flow_combo.currentText())
-            self.current_values["heparineTherapyFlow"] = flujo_value
-            if self.parent_window and hasattr(self.parent_window, "current_values"):
-                self.parent_window.current_values["heparineTherapyFlow"] = flujo_value
-            self.on_user_input_setpoint("heparineTherapyFlow", flujo_value)
-            # Recalcular dosage cuando cambia el flujo
-            self._recalculate_therapy_dosage()
-
-
     def open_numpad(self, tag: str, input_widget: ClickableLineEdit, title: str):
         # Verificar si es bolo y heparina está deshabilitada
         if tag == "heparineBolusQuantity" and not bool(self.current_values.get("heparineInfusionEnabled", 1.0)):
             logger.debug("Numpad de bolo bloqueado: heparina deshabilitada")
             return
         
-        dialog = NumpadDialog(self, initial_value="", title=title)
+        current_text = input_widget.text().strip() if hasattr(input_widget, "text") else ""
+        dialog = NumpadDialog(self, initial_value=current_text, title=title, step=1)
         if dialog.exec():
             new_value = dialog.get_value()
             if new_value is not None:
-                float_val = float(new_value)
+                float_val = safe_float(new_value, 0.0)
                 
+                # --- LÓGICA ESPECIAL PARA EL FLUJO DE HEPARINA ---
+                if tag == "heparineTherapyFlow":
+                    if float_val < 0.1 or float_val > 10.0:
+                        logger.info("Flujo fuera de rango (%.2f ml/h). Rango válido: 0.1 a 10.0", float_val)
+                        self._show_bolus_message("El flujo debe estar entre 0.1 y 10.0 ml/h.")
+                        return
+                    # Redondear a 1 decimal
+                    float_val = round(float_val, 1)
+
                 # --- LÓGICA ESPECIAL PARA EL VOLUMEN DE JERINGA ---
                 if tag == "heparineSyringeVolume":
                     if not self._validate_syringe_fill_volume(float_val):
@@ -338,6 +338,10 @@ class HeparinConfigScreen(QWidget):
                 # Escribir al puerto (enviar setpoint)
                 self.on_user_input_setpoint(tag, float_val)
                 print(f"Setpoint enviado: {tag} = {float_val}")
+
+                # Si es flujo, recalcular dosis
+                if tag == "heparineTherapyFlow":
+                    self._recalculate_therapy_dosage()
 
                 # --- EJECUTAR BOLO SI ES EL TAG DE JERINGA ---
                 if tag == "heparineSyringeVolume":
@@ -420,15 +424,13 @@ class HeparinConfigScreen(QWidget):
         # Ajustar al máximo permitido
         clamped_h, clamped_m = clamp_heparin_time(hours, minutes, ref_minutes)
         
-        # Mostrar aviso si fue recortado
+        # Registrar si fue recortado (el aviso con botón sale por catálogo HEP_TIEMPO_LIMITADO)
         if was_clamped(hours, minutes, ref_minutes):
             msg = (
                 f"Tiempo de heparina limitado a {clamped_h:02d}:{clamped_m:02d}. "
                 "No se infunde durante los últimos 30 minutos de la terapia."
             )
             logger.warning(msg)
-            if self.parent_window and hasattr(self.parent_window, "show_warning_message"):
-                self.parent_window.show_warning_message(msg, 4000)
         
         return clamped_h, clamped_m
 
@@ -449,7 +451,7 @@ class HeparinConfigScreen(QWidget):
         # puntuales de servicio, no infusión automática de terapia.
         if not checked:
             # Mostrar modal de confirmación al desmarcar
-            dialog = FloatingConfirmDialog(self.parent_window if self.parent_window else self)
+            dialog = self._create_confirm_dialog()
             title = "Suspender infusión de heparina"
             message = (
                 "Va a deshabilitar la infusión de heparina para este tratamiento.\n"
@@ -494,7 +496,7 @@ class HeparinConfigScreen(QWidget):
         self.bolus_label.setEnabled(enabled)
         
         # Deshabilitar/habilitar parámetros de heparina
-        for widget_name in ("heparin_flow_combo", "input_heparin_auto_stop", "input_vol_hep", "syringe_combo"):
+        for widget_name in ("input_heparin_flow", "input_heparin_auto_stop", "input_vol_hep", "syringe_combo"):
             widget = getattr(self, widget_name, None)
             if widget is not None and hasattr(widget, "setEnabled"):
                 # En RUNNING/PAUSED, input_heparin_auto_stop siempre queda deshabilitado
@@ -610,7 +612,7 @@ class HeparinConfigScreen(QWidget):
             self.bolus_label.setStyleSheet(label_style)
             
             # Restaurar estilos de combos e inputs de heparina
-            for widget_name in ("heparin_flow_combo", "input_heparin_auto_stop", "input_vol_hep", "syringe_combo"):
+            for widget_name in ("input_heparin_flow", "input_heparin_auto_stop", "input_vol_hep", "syringe_combo"):
                 widget = getattr(self, widget_name, None)
                 if widget is None:
                     continue
@@ -655,7 +657,7 @@ class HeparinConfigScreen(QWidget):
             self.bolus_label.setStyleSheet(disabled_label_style)
             
             # Aplicar estilos disabled a combos e inputs de heparina
-            for widget_name in ("heparin_flow_combo", "input_heparin_auto_stop", "input_vol_hep", "syringe_combo"):
+            for widget_name in ("input_heparin_flow", "input_heparin_auto_stop", "input_vol_hep", "syringe_combo"):
                 widget = getattr(self, widget_name, None)
                 if widget is None:
                     continue
@@ -682,12 +684,9 @@ class HeparinConfigScreen(QWidget):
             auto_m = int(self.current_values.get(HEPARIN_AUTO_STOP_MINUTES_TAG, 0) or 0)
             time_hours = auto_h + (auto_m / 60.0)
             
-            # Obtener flujo del combo (ml/h)
-            if not hasattr(self, "heparin_flow_combo") or self.heparin_flow_combo is None:
-                logger.warning("heparin_flow_combo no disponible para cálculo de dosage")
-                return
-            
-            flow_ml_per_h = float(self.heparin_flow_combo.currentText())
+            # Obtener flujo de current_values (ml/h); si no hay valor, usar 1.0
+            raw_flow = self.current_values.get("heparineTherapyFlow")
+            flow_ml_per_h = safe_float(raw_flow if raw_flow is not None else 1.0, 1.0)
             
             # Calcular dosage: tiempo * flujo
             dosage_ml = round(time_hours * flow_ml_per_h, 2)
@@ -710,7 +709,7 @@ class HeparinConfigScreen(QWidget):
     def _update_input_display(self, widget: ClickableLineEdit, tag: str, precision: int = 1):
         if widget.hasFocus():
             return
-        value = self.current_values.get(tag, 0.0)
+        value = safe_float(self.current_values.get(tag, 0.0), 0.0)
         # Tratar None como 0.0
         if value is None:
             value = 0.0
@@ -744,17 +743,22 @@ class HeparinConfigScreen(QWidget):
 
         # Solo actualizar input_vol_hep, no syringe_combo (que ahora es una etiqueta)
         variables_to_update = {
+            "heparineTherapyFlow": self.input_heparin_flow,
             "heparineSyringeVolume": self.input_vol_hep
         }
 
         for tag, widget in variables_to_update.items():
             if tag in self.current_values:
-                value = self.current_values[tag]
+                value = safe_float(self.current_values[tag], 0.0)
                 # Tratar None como 0.0
                 if value is None:
                     value = 0.0
                 if isinstance(widget, ClickableLineEdit):
                     widget.setText(f"{value:.1f}")
+
+        # Verificar si el bolo pendiente ya se dosificó por completo
+        self._check_pending_bolus_completed()
+        self._check_heparin_depletion()
 
     def _syringe_max_volume_ml(self) -> float:
         # Jeringa siempre fija a 20 ml
@@ -787,6 +791,13 @@ class HeparinConfigScreen(QWidget):
         current_dosage = safe_float(self.current_values.get("heparineCurrentDosage"), 0.0)
         return syringe_volume - current_dosage, syringe_volume, current_dosage
 
+    def _create_confirm_dialog(self) -> FloatingConfirmDialog:
+        """Crea un FloatingConfirmDialog modal sobre la ventana/diálogo activo."""
+        modal_parent = self.window() if self.window() is not None else self
+        dialog = FloatingConfirmDialog(modal_parent)
+        dialog.setWindowModality(Qt.ApplicationModal)
+        return dialog
+
     def _show_bolus_message(self, message: str):
         alert_owner = self.parent_window if self.parent_window is not None else self
         if getattr(alert_owner, "_operator_dialog_open", False):
@@ -797,7 +808,7 @@ class HeparinConfigScreen(QWidget):
         try:
             if self.parent_window and hasattr(self.parent_window, "begin_operator_alert"):
                 self.parent_window.begin_operator_alert("warning")
-            dialog = FloatingConfirmDialog(alert_owner)
+            dialog = self._create_confirm_dialog()
             dialog.show_confirm(message, accept_text="Aceptar", cancel_text="Cerrar")
         finally:
             if self.parent_window and hasattr(self.parent_window, "end_operator_alert"):
@@ -850,15 +861,86 @@ class HeparinConfigScreen(QWidget):
         if not bool(self.current_values.get("heparineInfusionEnabled", 1.0)):
             logger.debug("Bolo bloqueado: heparina deshabilitada")
             return
+        if self._pending_bolus_start_dosage is not None:
+            logger.info("Bolo bloqueado: ya hay un bolo pendiente de aplicarse")
+            self._show_bolus_message("Ya hay un bolo pendiente de aplicarse.")
+            return
         if not self._can_apply_bolus():
             return
+
+        bolus_quantity = safe_float(self.current_values.get("heparineBolusQuantity"), 0.0)
+
+        dialog = self._create_confirm_dialog()
+        confirmed = dialog.show_confirm(
+            f"¿Aplica un bolo de {bolus_quantity:.2f} ml?",
+            accept_text="Aceptar",
+            cancel_text="Cancelar",
+        )
+        if not confirmed:
+            logger.info("Bolo cancelado por el operador (bolo=%.2f ml)", bolus_quantity)
+            return
+
+        # Guardar el dosaje vigente justo antes de enviar el bolo
+        self._pending_bolus_start_dosage = safe_float(self.current_values.get("heparineCurrentDosage"), 0.0)
+        self._pending_bolus_volume = bolus_quantity
         self.on_user_boolean_command("heparinApplyBolusDose", True)
+
+    def _check_pending_bolus_completed(self):
+        if self._pending_bolus_start_dosage is None:
+            return
+        current_dosage = safe_float(self.current_values.get("heparineCurrentDosage"), 0.0)
+        delivered = current_dosage - self._pending_bolus_start_dosage
+        if delivered >= self._pending_bolus_volume - HEPARIN_BOLUS_EPSILON_ML:
+            bolus_volume = self._pending_bolus_volume
+            # Limpiar antes de mostrar el diálogo modal para evitar re-disparos
+            self._pending_bolus_start_dosage = None
+            self._pending_bolus_volume = 0.0
+            logger.info("Bolo completado (bolo=%.2f ml, dosificado=%.2f ml)", bolus_volume, delivered)
+
+            alert_owner = self.parent_window if self.parent_window is not None else self
+            if getattr(alert_owner, "_operator_dialog_open", False):
+                return
+            alert_owner._operator_dialog_open = True
+            try:
+                dialog = self._create_confirm_dialog()
+                dialog.btn_cancel.hide()
+                dialog.show_confirm(
+                    f"Bolo de {bolus_volume:.2f} ml enviado.",
+                    accept_text="Aceptar",
+                )
+            finally:
+                alert_owner._operator_dialog_open = False
+
+    def _check_heparin_depletion(self):
+        remaining, syringe_volume, current_dosage = self._heparin_remaining_ml()
+        if syringe_volume > 0 and remaining <= HEPARIN_BOLUS_EPSILON_ML:
+            if not self._heparin_depleted_alert_shown:
+                self._heparin_depleted_alert_shown = True
+                logger.info("Heparina agotada (jeringa=%.2f ml, dosificado=%.2f ml)", syringe_volume, current_dosage)
+
+                alert_owner = self.parent_window if self.parent_window is not None else self
+                if getattr(alert_owner, "_operator_dialog_open", False):
+                    return
+                alert_owner._operator_dialog_open = True
+                try:
+                    dialog = self._create_confirm_dialog()
+                    dialog.btn_cancel.hide()
+                    dialog.show_confirm(
+                        "La heparina de la jeringa se agotó.",
+                        accept_text="Aceptar",
+                    )
+                finally:
+                    alert_owner._operator_dialog_open = False
+        elif current_dosage < 20.0:
+            self._heparin_depleted_alert_shown = False
 
     def _adjust_syringe_volume(self):
         # Firmware: se cambio el bit que avanza el driver al volumen de jeringa.
         self.on_user_boolean_command("heparineSynringeAct", True)
 
     def on_user_input_setpoint(self, tag, value):
+        if tag == "heparineSyringeVolume":
+            self._heparin_depleted_alert_shown = False
         self.request_setpoint_change.emit(tag, value)
 
     def on_user_boolean_command(self, tag, state):
@@ -875,6 +957,15 @@ class HeparinConfigScreen(QWidget):
             self.input_heparin_auto_stop.setEnabled(False)
         elif phase not in (TreatmentPhase.CLEANING, TreatmentPhase.ERROR):
             self.input_heparin_auto_stop.setEnabled(True)
+
+    def update_gemma_state(self, gemma_state):
+        """Aplica bloqueos de heparina según estado GEMMA."""
+        code = getattr(gemma_state, "code", None)
+        if code in ("PZ", "F3", "D1", "D2", "A5"):
+            self.input_bolus.setEnabled(False)
+            self.input_heparin_auto_stop.setEnabled(False)
+        elif code in ("F1", "D3", "A3"):
+            self.input_heparin_auto_stop.setEnabled(False)
 
     def showEvent(self, event):
         super().showEvent(event)

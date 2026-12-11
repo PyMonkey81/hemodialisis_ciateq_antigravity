@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Optional
 
 from logic.conductivity_profile import ProfileType, step_index_by_seconds
+from logic.calculos import UF_MAX_LITROS_POR_HORA
 from utilities.platform_runtime import get_runtime_config_path
 
 logger = logging.getLogger(__name__)
@@ -133,6 +134,8 @@ def validate_uf(value: float, name: str = "flujo UF") -> tuple[bool, str]:
     except (TypeError, ValueError):
         return False, f"{name} no es un número válido"
 
+    if not math.isfinite(val):
+        return False, f"{name} no es un número válido"
     if val < UF_MIN:
         return False, f"{name} demasiado bajo (mínimo {UF_MIN:.2f} L/h)"
     if val > UF_MAX:
@@ -145,7 +148,7 @@ def validate_profile(profile: UFProfile) -> tuple[bool, str]:
     if profile.therapy_duration_min <= 0:
         return False, "La duración de terapia debe ser mayor a 0 minutos"
 
-    if profile.profile_type == ProfileType.LINEAR:
+    if profile.profile_type in (ProfileType.LINEAR, ProfileType.CUSTOM):
         ok, msg = validate_uf(profile.start_uf, "UF inicial")
         if not ok:
             return False, msg
@@ -241,6 +244,80 @@ def calculate_target_uf(profile: UFProfile, elapsed_min: float, therapy_duration
         return clamp_uf(float(points[idx]))
 
     return None
+
+
+@dataclass(frozen=True)
+class ScaledUFProfile:
+    profile: UFProfile
+    start_min: float
+    duration_min: float
+    scale: float
+
+    def rate(self, elapsed_min: float) -> float:
+        offset = max(0.0, elapsed_min - self.start_min)
+        if offset >= self.duration_min:
+            return 0.0
+        value = calculate_target_uf(self.profile, offset, self.duration_min)
+        if value is None:
+            raise ValueError("El perfil de UF no está activo.")
+        return min(UF_MAX_LITROS_POR_HORA, max(0.0, value * self.scale))
+
+
+def scale_uf_profile(
+    profile: UFProfile,
+    start_min: float,
+    duration_min: float,
+    elapsed_min: float,
+    remaining_liters: float,
+) -> ScaledUFProfile:
+    """Escala la forma original sobre el intervalo restante, sin reiniciarla."""
+    valid, message = validate_profile(profile)
+    if not valid:
+        raise ValueError(message)
+    if not profile.enabled:
+        raise ValueError("El perfil de UF no está activo.")
+    if duration_min <= 0 or elapsed_min < start_min or elapsed_min >= start_min + duration_min:
+        raise ValueError("No queda tiempo de terapia para aplicar el perfil de UF.")
+    if not math.isfinite(remaining_liters) or remaining_liters < 0:
+        raise ValueError("El volumen restante de UF no es válido.")
+
+    offset = elapsed_min - start_min
+    if profile.profile_type == ProfileType.STEP:
+        points = profile.points if len(profile.points) == 6 else _step_points(profile.step_high, profile.step_low)
+        area = 0.0
+        peak = 0.0
+        cursor = offset
+        while cursor < duration_min:
+            idx = step_index_by_seconds(cursor * 60.0)
+            end = duration_min if idx == 5 else min(duration_min, (idx + 1) * 30.0)
+            value = clamp_uf(float(points[idx]))
+            area += value * (end - cursor) / 60.0
+            peak = max(peak, value)
+            cursor = end
+    elif profile.profile_type in (ProfileType.LINEAR, ProfileType.CUSTOM):
+        x = offset / duration_min
+        start, end = profile.start_uf, profile.end_uf
+        if profile.profile_type == ProfileType.LINEAR:
+            current = start + (end - start) * x
+            area = (current + end) * (duration_min - offset) / 120.0
+        else:
+            denominator = 1.0 - math.exp(-3.0)
+            integral_progress = ((1.0 - x) - (math.exp(-3.0 * x) - math.exp(-3.0)) / 3.0) / denominator
+            area = (start * (1.0 - x) + (end - start) * integral_progress) * duration_min / 60.0
+            current = start + (end - start) * _decay_progress(x)
+        peak = max(current, end)
+    else:
+        raise ValueError("Seleccione un perfil de UF válido.")
+
+    if remaining_liters == 0:
+        scale = 0.0
+    elif area <= 0:
+        raise ValueError("La forma seleccionada no permite retirar el volumen de UF pendiente.")
+    else:
+        scale = remaining_liters / area
+    if scale * peak > UF_MAX_LITROS_POR_HORA + 1e-9:
+        raise ValueError("El objetivo requiere superar 4.00 L/h con este perfil de UF.")
+    return ScaledUFProfile(profile, start_min, duration_min, scale)
 
 
 DEFAULT_PROFILE_PATH = get_runtime_config_path("profiles/uf_profile.json")

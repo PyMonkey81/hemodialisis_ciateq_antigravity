@@ -1,0 +1,14 @@
+# Reglas udev para máquina de hemodiálisis Yeztli (Ubuntu Server / Linux)
+# Copiar a /etc/udev/rules.d/99-yeztli-serial.rules
+# Luego ejecutar: sudo udevadm control --reload-rules && sudo udevadm trigger
+
+# 1. Desactivar autosuspensión USB para adaptadores seriales FTDI / CP210x / CH340
+ACTION=="add", SUBSYSTEM=="usb", ATTR{idVendor}=="0403", ATTR{power/control}="on"
+ACTION=="add", SUBSYSTEM=="usb", ATTR{idVendor}=="10c4", ATTR{power/control}="on"
+ACTION=="add", SUBSYSTEM=="usb", ATTR{idVendor}=="1a86", ATTR{power/control}="on"
+ACTION=="add", SUBSYSTEM=="usb", ATTR{idVendor}=="2341", ATTR{power/control}="on"
+
+# 2. Ejemplos de enlaces fijos por VID/PID (ajustar idVendor/idProduct/serial de cada placa)
+# SUBSYSTEM=="tty", ATTRS{idVendor}=="0403", ATTRS{idProduct}=="6001", SYMLINK+="yeztli_control", MODE="0660", GROUP="dialout"
+# SUBSYSTEM=="tty", ATTRS{idVendor}=="10c4", ATTRS{idProduct}=="ea60", SYMLINK+="yeztli_bioz", MODE="0660", GROUP="dialout"
+# SUBSYSTEM=="tty", ATTRS{idVendor}=="1a86", ATTRS{idProduct}=="7523", SYMLINK+="yeztli_nibp", MODE="0660", GROUP="dialout"

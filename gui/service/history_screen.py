@@ -26,6 +26,7 @@ from PySide6.QtGui import QColor
 
 from gui.components.floating_confirm import FloatingConfirmDialog
 from gui.theme_manager import ThemeManager
+from utilities.platform_runtime import get_runtime_data_path
 from utilities.therapy_report_generator import TherapyReportGenerator
 
 logger = logging.getLogger(__name__)
@@ -254,11 +255,17 @@ class HistoryScreen(QWidget):
         self.delete_btn.setFixedSize(230, 68)
         self.delete_btn.clicked.connect(self.confirm_delete_all)
 
+        self.btn_close = QPushButton("Cerrar")
+        self.btn_close.setFixedSize(180, 68)
+        if self.parent_window and hasattr(self.parent_window, "show_therapy_config_screen"):
+            self.btn_close.clicked.connect(self.parent_window.show_therapy_config_screen)
+
         btn_layout.addStretch()
         btn_layout.addWidget(self.btn_view_report)
         btn_layout.addWidget(self.btn_export_pdf)
         btn_layout.addWidget(self.export_btn)
         btn_layout.addWidget(self.delete_btn)
+        btn_layout.addWidget(self.btn_close)
         btn_layout.addStretch()
 
         main_layout.addLayout(btn_layout)
@@ -766,8 +773,9 @@ class HistoryScreen(QWidget):
             return
 
         try:
-            os.makedirs("exports", exist_ok=True)
-            filepath = f"exports/{filename}"
+            exports_dir = get_runtime_data_path("exports")
+            exports_dir.mkdir(parents=True, exist_ok=True)
+            filepath = str(exports_dir / filename)
 
             all_keys = []
             for item in data:

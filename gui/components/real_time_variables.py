@@ -89,6 +89,7 @@ class RealTimeVariablesMonitor(QWidget):
         self.setStyleSheet("background: #f8fafc; font-family: 'Segoe UI';")
 
         # References
+        self.parent_window = parent
         self.current_values = values_dict if values_dict is not None else {}
         self.alarm_system = alarm_system
 
@@ -138,6 +139,15 @@ class RealTimeVariablesMonitor(QWidget):
         header.setSectionResizeMode(3, QHeaderView.ResizeToContents)  # Tag
 
         layout.addWidget(self.table)
+
+        close_row = QHBoxLayout()
+        close_row.addStretch()
+        self.btn_close = QPushButton("Cerrar")
+        self.btn_close.setFixedSize(180, 52)
+        if self.parent_window and hasattr(self.parent_window, "show_options_screen"):
+            self.btn_close.clicked.connect(self.parent_window.show_options_screen)
+        close_row.addWidget(self.btn_close)
+        layout.addLayout(close_row)
 
         
         self.cell_references = {}
@@ -201,6 +211,35 @@ class RealTimeVariablesMonitor(QWidget):
 
                 row_index += 1
 
+    @staticmethod
+    def _format_display_value(raw_value, var_type: str) -> str:
+        """Formatea el valor de current_values de forma segura para DOUBLE o BOOL."""
+        if var_type == "double":
+            if raw_value is None or raw_value == "":
+                return "0.000"
+            if isinstance(raw_value, (int, float)):
+                return f"{float(raw_value):.3f}"
+            try:
+                return f"{float(str(raw_value).strip()):.3f}"
+            except (TypeError, ValueError):
+                return str(raw_value)
+
+        if isinstance(raw_value, bool):
+            return "ON" if raw_value else "OFF"
+        if isinstance(raw_value, (int, float)):
+            return "ON" if raw_value > 0 else "OFF"
+        if isinstance(raw_value, str):
+            text = raw_value.strip().lower()
+            if text in ("1", "true", "on", "si", "sí"):
+                return "ON"
+            if text in ("", "0", "false", "off", "no"):
+                return "OFF"
+            try:
+                return "ON" if float(text) > 0 else "OFF"
+            except ValueError:
+                return "OFF"
+        return "OFF"
+
     def update_data(self):
         """Refresh value and alarm status columns."""
         if not self.isVisible():
@@ -215,11 +254,7 @@ class RealTimeVariablesMonitor(QWidget):
         for tag, (value_item, var_type, status_item, display_name) in self.cell_references.items():
             # 1. Update Value
             raw_value = self.current_values.get(tag, 0.0)
-
-            if var_type == "double":
-                display_text = f"{raw_value:.3f}"
-            else:
-                display_text = "ON" if raw_value > 0 else "OFF"
+            display_text = self._format_display_value(raw_value, var_type)
 
             if value_item.text() != display_text:
                 value_item.setText(display_text)

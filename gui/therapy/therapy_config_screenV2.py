@@ -1,20 +1,25 @@
 # gui/therapy/therapy_config_screenV2.py
 # Pantalla de configuración de parámetros de terapia (sin selección de modo)
 
+from datetime import datetime
 from PySide6.QtWidgets import (
-    QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, 
+    QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
     QGridLayout, QFrame, QSizePolicy
 )
 from PySide6.QtCore import Qt, Signal, QDateTime, QEvent
-from pyqtgraph import colors
 
-
-from gui.components.numpad_modal import NumpadDialog
-from gui.components.time_numpad_modal import TimeNumpadDialog
 from gui.components.ui_components import ClickableLineEdit
+from gui.components.numpad_modal import NumpadDialog
 from gui.theme_manager import ThemeManager
-from logic.calculos import convertir_flujo_a_ciclos, convertir_litros_h_a_ml_min
+from logic.calculos import (
+    UF_MAX_LITROS_POR_HORA,
+    UF_MAX_ML_POR_MINUTO,
+    convertir_ciclos_a_flujo,
+    convertir_litros_h_a_ml_min,
+)
+from logic.uf_volume import litros_removidos
 from core.state_manager import TreatmentPhase
+from utilities.platform_runtime import safe_float, safe_int
 
 import logging
 logger = logging.getLogger(__name__)
@@ -64,7 +69,9 @@ class TherapyConfigScreen(QWidget):
         self.toggle_hold_off = {}
         self.status_code = 0.0
         self._field_labels = []
-        
+        self._frozen_summary = None
+        self._summary_interrupted = False
+
         self.setup_ui()
         try:
             ThemeManager.instance().theme_changed.connect(self._on_theme_changed)
@@ -123,163 +130,110 @@ class TherapyConfigScreen(QWidget):
         )
 
         # ==================== LAYOUT PRINCIPAL ====================
-        main_layout = QGridLayout(self)
+        main_layout = QVBoxLayout(self)
         main_layout.setSpacing(16)
         main_layout.setContentsMargins(18, 18, 18, 18)
 
-        # ===================== CARD 1: Bomba de Sangre =====================
-        blood_card = QFrame()
-        blood_card.setObjectName("card")
-        blood_layout = QVBoxLayout(blood_card)
-        blood_layout.setContentsMargins(20, 20, 20, 20)
-        blood_layout.setSpacing(18)
+        # ===================== CARD PRINCIPAL: RESUMEN =====================
+        summary_card = QFrame()
+        summary_card.setObjectName("card")
+        summary_layout = QVBoxLayout(summary_card)
+        summary_layout.setContentsMargins(24, 20, 24, 20)
+        summary_layout.setSpacing(14)
 
-        title = QLabel("BOMBA DE SANGRE")
-        title.setObjectName("card_title")
-        blood_layout.addWidget(title)
+        self.lbl_title = QLabel("Resumen de la terapia")
+        self.lbl_title.setObjectName("card_title")
+        summary_layout.addWidget(self.lbl_title)
 
-        # Crear botones
-        self.btn_start_blood_pump = PushbuttonEvent("START", self)
-        self.btn_stop_blood_pump = PushbuttonEvent("STOP", self)
+        self.lbl_completed_banner = QLabel("Terapia concluida correctamente")
+        self.lbl_completed_banner.setAlignment(Qt.AlignCenter)
+        self.lbl_completed_banner.setVisible(False)
+        summary_layout.addWidget(self.lbl_completed_banner)
 
-        btn_layout = QHBoxLayout()
-        btn_layout.setSpacing(15)
+        self._summary_value_labels = {}
+        summary_grid = QGridLayout()
+        summary_grid.setHorizontalSpacing(28)
+        summary_grid.setVerticalSpacing(20)
 
-        self.btn_start_blood_pump.setFixedSize(btn_w, btn_h)
-        self.btn_start_blood_pump.setStyleSheet(self.style_enabled)
-        self.btn_start_blood_pump.pressed.connect(self._start_blood_pump)
+        lbl_patient_name = QLabel("Paciente:")
+        self._field_labels.append(lbl_patient_name)
+        lbl_patient_val = QLabel("—")
+        lbl_patient_val.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+        lbl_patient_val.setWordWrap(True)
+        self._summary_value_labels["patient_name"] = lbl_patient_val
+        summary_grid.addWidget(lbl_patient_name, 0, 0)
+        summary_grid.addWidget(lbl_patient_val, 0, 1, 1, 3)
 
-        self.btn_stop_blood_pump.setFixedSize(btn_w, btn_h)
-        self.btn_stop_blood_pump.setStyleSheet(self.style_stop_enabled)
-        self.btn_stop_blood_pump.pressed.connect(self._stop_blood_pump)
-
-        btn_layout.addWidget(self.btn_start_blood_pump)
-        btn_layout.addWidget(self.btn_stop_blood_pump)
-        blood_layout.addLayout(btn_layout)
-        blood_layout.addStretch(1)
-
-        main_layout.addWidget(blood_card, 0, 0)
-
-        # ===================== CARD 2: Llenado de Filtro =====================
-        filter_card = QFrame()
-        filter_card.setObjectName("card")
-        filter_layout = QVBoxLayout(filter_card)
-        filter_layout.setContentsMargins(20, 20, 20, 20)
-        filter_layout.setSpacing(18)
-
-        title = QLabel("LLENADO DE FILTRO")
-        title.setObjectName("card_title")
-        filter_layout.addWidget(title)
-
-        # Crear botón
-        self.btn_filter_fill = PushbuttonEvent("START", self)
-
-        btn_layout2 = QHBoxLayout()
-        btn_layout2.setSpacing(15)
-
-        self.btn_filter_fill.setFixedSize(btn_w, btn_h)
-        self.btn_filter_fill.setStyleSheet(self.style_enabled)
-        self.btn_filter_fill.pressed.connect(self._start_filter_fill)
-
-        btn_layout2.addWidget(self.btn_filter_fill)
-        filter_layout.addLayout(btn_layout2)
-        filter_layout.addStretch(1)
-
-        main_layout.addWidget(filter_card, 1, 0)
-
-        # ===================== CARD GRANDE: PARÁMETROS =====================
-        params_card = QFrame()
-        params_card.setObjectName("card")
-        params_layout = QVBoxLayout(params_card)
-        params_layout.setContentsMargins(20, 20, 20, 20)
-        params_layout.setSpacing(20)
-
-        title = QLabel("PARÁMETROS DE TERAPIA")
-        title.setObjectName("card_title")
-        params_layout.addWidget(title)
-
-        # Crear inputs (por si acaso no existen)
-        self.input_blood_flow = ClickableLineEdit("0.0")
-        self.input_dialysate_flow = ClickableLineEdit("0.0")
-        self.lbl_input_UF = ClickableLineEdit("0.0")
-        self.input_temperature = ClickableLineEdit("0.0")
-        self.input_conductivity = ClickableLineEdit("0.0")
-        self.input_duration = ClickableLineEdit("00:00")
-
-        # Campos
-        fields = [
-            ("Flujo de Sangre (Qb, mL/min):", self.input_blood_flow, "bloodFlowControlSetPoint", "Flujo de Sangre (Qb)"),
-            ("Flujo Dializante (Qd, mL/min):", self.input_dialysate_flow, None, None),
-            ("Flujo UF (L/h):", self.lbl_input_UF, None, None),
-            ("Temperatura (°C):", self.input_temperature, "dialyTempControlSetPoint", "Temperatura"),
-            ("Conductividad (mS/cm):", self.input_conductivity, "dialyCondControlSetPoint", "Conductividad"),
-            ("Tiempo de Terapia (hh:mm)", self.input_duration, None, None),
+        summary_items = [
+            ("start_time", "Hora de inicio:"),
+            ("end_time", "Hora de fin:"),
+            ("uf_final", "Ultrafiltración final:"),
+            ("effective_time", "Tiempo efectivo:"),
+            ("programmed_time", "Tiempo programado:"),
+            ("blood_treated", "Sangre tratada:"),
+            ("qb", "Flujo de sangre (Qb):"),
+            ("qd", "Flujo de diálisis (Qd):"),
+            ("sodium", "Sodio:"),
+            ("temperature", "Temperatura del dializador:"),
+            ("conductivity", "Conductividad:"),
+            ("ktv", "Kt/V alcanzado:"),
+            ("heparin_total", "Total de heparina:"),
         ]
 
-        for label_text, widget, tag, numpad_title in fields:
-            row = QHBoxLayout()
-            lbl = QLabel(label_text)
-            self._field_labels.append(lbl)
-            row.addWidget(lbl)
+        for idx, (key, label_text) in enumerate(summary_items):
+            row = 1 + (idx // 2)
+            col_offset = (idx % 2) * 2
+            lbl_name = QLabel(label_text)
+            self._field_labels.append(lbl_name)
+            lbl_val = QLabel("—")
+            lbl_val.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+            self._summary_value_labels[key] = lbl_val
+            summary_grid.addWidget(lbl_name, row, col_offset)
+            summary_grid.addWidget(lbl_val, row, col_offset + 1)
 
-            # Conexiones
-            if widget == self.input_blood_flow:
-                widget.clicked.connect(lambda t=tag, w=widget, n=numpad_title: self.open_numpad(t, w, n))            
-            elif widget == self.input_dialysate_flow:
-                widget.clicked.connect(self._handle_cb_flow_input)
-            elif widget == self.lbl_input_UF:
-                widget.clicked.connect(self._handle_uf_flow_input)
-            elif widget == self.input_temperature:
-                widget.clicked.connect(lambda t=tag, w=widget, n=numpad_title: self.open_numpad(t, w, n))
-            elif widget == self.input_conductivity:
-                widget.clicked.connect(lambda t=tag, w=widget, n=numpad_title: self.open_numpad(t, w, n))
-            elif widget == self.input_duration:
-                widget.clicked.connect(
-                    lambda w=widget: self.open_time_numpad(
-                        w, "heparineTherapyHours", "heparineTherapyMinutes", "Tiempo de Terapia (hh:mm)"
-                    )
-                )
+        summary_grid.setColumnStretch(0, 1)
+        summary_grid.setColumnStretch(1, 1)
+        summary_grid.setColumnStretch(2, 1)
+        summary_grid.setColumnStretch(3, 1)
+        summary_layout.addLayout(summary_grid, 1)
 
-            widget.setFixedSize(130, 52)
-            widget.setAlignment(Qt.AlignCenter)
-            widget.setReadOnly(True)
+        self.lbl_manual_return_note = QLabel("El retorno de la sangre sigue siendo manual.")
+        self.lbl_manual_return_note.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        self.lbl_manual_return_note.setVisible(False)
+        summary_layout.addWidget(self.lbl_manual_return_note)
 
-            row.addWidget(widget)
-            params_layout.addLayout(row)
+        nav_row = QHBoxLayout()
+        nav_row.setSpacing(15)
+        self.btn_start_disinfection = QPushButton("Iniciar desinfección")
+        self.btn_start_disinfection.setFixedSize(260, 84)
+        self.btn_start_disinfection.setVisible(False)
+        if self.parent_window and hasattr(self.parent_window, "show_cleanning_config_screen"):
+            self.btn_start_disinfection.clicked.connect(self.parent_window.show_cleanning_config_screen)
+        nav_row.addWidget(self.btn_start_disinfection)
 
-            if widget == self.input_conductivity:
-                profile_row = QHBoxLayout()
-                profile_row.addStretch(1)
-                self.btn_conductivity_profile = PushbuttonEvent("Perfil de Conductividad", self)
-                self.btn_conductivity_profile.setFixedWidth(320)
-                self.btn_conductivity_profile.pressed.connect(self._on_open_conductivity_profile)
-                profile_row.addWidget(self.btn_conductivity_profile)
-                params_layout.addLayout(profile_row)
+        nav_row.addStretch(1)
+        self.btn_history = QPushButton("HISTORIAL DE\nTERAPIAS")
+        self.btn_history.setFixedSize(260, 84)
+        if self.parent_window and hasattr(self.parent_window, "show_history_screen"):
+            self.btn_history.clicked.connect(self.parent_window.show_history_screen)
 
-            if widget == self.lbl_input_UF:
-                uf_profile_row = QHBoxLayout()
-                uf_profile_row.addStretch(1)
-                self.btn_uf_profile = PushbuttonEvent("Perfil UF", self)
-                self.btn_uf_profile.setFixedWidth(320)
-                self.btn_uf_profile.pressed.connect(self._on_open_uf_profile)
-                uf_profile_row.addWidget(self.btn_uf_profile)
-                params_layout.addLayout(uf_profile_row)
+        self.btn_close = QPushButton("Cerrar")
+        self.btn_close.setFixedSize(220, 84)
+        if self.parent_window and hasattr(self.parent_window, "show_dialysis_screen"):
+            self.btn_close.clicked.connect(self.parent_window.show_dialysis_screen)
 
-        params_layout.addStretch(1)
+        nav_row.addWidget(self.btn_history)
+        nav_row.addWidget(self.btn_close)
+        summary_layout.addLayout(nav_row)
 
-        main_layout.addWidget(params_card, 0, 1, 2, 1)
-
-        # Distribución
-        main_layout.setColumnStretch(0, 1)
-        main_layout.setColumnStretch(1, 1)
-        main_layout.setRowStretch(0, 1)
-        main_layout.setRowStretch(1, 1)
+        main_layout.addWidget(summary_card)
 
         try:
             ThemeManager.instance().theme_changed.connect(lambda _t: self._apply_theme_styles())
         except Exception:
             pass
         self._apply_theme_styles()
+        self.refresh_summary()
 
     def _on_theme_changed(self, _theme_name: str):
         self._apply_theme_styles()
@@ -295,9 +249,24 @@ class TherapyConfigScreen(QWidget):
         accent = t.get("accent", "#3b82f6")
         btn_bg = t.get("btn_primary_bg", "#0f172a")
 
-        label_style = f"font-family: 'Segoe UI', Arial, sans-serif; font-size: 26px; color: {text_secondary}; font-weight: 600;"
+        label_style = f"font-family: 'Segoe UI', Arial, sans-serif; font-size: 32px; color: {text_secondary}; font-weight: 600;"
         for lbl in self._field_labels:
             lbl.setStyleSheet(label_style)
+
+        val_style = f"font-family: {self.input_font_family}; font-size: 44px; color: {text_primary}; font-weight: bold;"
+        for lbl_val in getattr(self, "_summary_value_labels", {}).values():
+            lbl_val.setStyleSheet(val_style)
+
+        if hasattr(self, "lbl_completed_banner"):
+            banner_color = "#b45309" if self._summary_interrupted else "#16a34a"
+            self.lbl_completed_banner.setStyleSheet(
+                f"background-color: {banner_color}; color: #ffffff; font-size: 20px; font-weight: bold; "
+                "border-radius: 10px; padding: 10px 16px;"
+            )
+        if hasattr(self, "lbl_manual_return_note"):
+            self.lbl_manual_return_note.setStyleSheet(
+                f"font-family: 'Segoe UI', Arial, sans-serif; font-size: 20px; color: {text_secondary}; font-style: italic;"
+            )
 
         input_style = f"""
             ClickableLineEdit {{
@@ -315,11 +284,6 @@ class TherapyConfigScreen(QWidget):
                 background: {bg_card};
             }}
         """
-        for widget in [self.input_blood_flow, self.input_dialysate_flow,
-                       self.lbl_input_UF, self.input_temperature, self.input_conductivity,
-                       self.input_duration]:
-            widget.setStyleSheet(input_style)
-
         is_mono = bool(t.get("monochrome", False))
         is_dark = bool(t.get("is_dark", False))
         if is_mono:
@@ -386,13 +350,12 @@ class TherapyConfigScreen(QWidget):
 
         if hasattr(self, "btn_filter_fill"):
             self.btn_filter_fill.setStyleSheet(self.style_enabled)
-        if hasattr(self, "btn_start_blood_pump"):
-            self.btn_start_blood_pump.setStyleSheet(self.style_enabled)
-        if hasattr(self, "btn_stop_blood_pump"):
-            self.btn_stop_blood_pump.setStyleSheet(self.style_stop_enabled)
-
-        self._refresh_conductivity_profile_button()
-        self._refresh_uf_profile_button()
+        if hasattr(self, "btn_history"):
+            self.btn_history.setStyleSheet(self.profile_btn_style)
+        if hasattr(self, "btn_close"):
+            self.btn_close.setStyleSheet(self.profile_btn_style)
+        if hasattr(self, "btn_start_disinfection"):
+            self.btn_start_disinfection.setStyleSheet(self.profile_btn_style)
 
         self.setStyleSheet(f"""
             QWidget {{ background-color: transparent; }}
@@ -404,7 +367,7 @@ class TherapyConfigScreen(QWidget):
             QLabel#card_title {{
                 font-family: 'Segoe UI', Arial, sans-serif;
                 color: {text_primary};
-                font-size: 28px;
+                font-size: 36px;
                 font-weight: bold;
                 border-bottom: 1px solid {border};
                 padding-bottom: 10px;
@@ -416,17 +379,6 @@ class TherapyConfigScreen(QWidget):
         """)
 
 
-    def _start_blood_pump(self):
-        """Maneja el encendido seguro de la bomba de sangre"""
-        try:
-            logger.info("Comando START bomba de sangre solicitado")
-          
-            self._handle_dual_pump_toggle("bloodPumpStartButton", "bloodPumpStopButton", True)
-            self.setFocus()        
-
-        except Exception as e:
-            logger.error(f"Error en _start_blood_pump: {e}", exc_info=True)
-
     def _start_filter_fill(self):
         try:
             logger.info("Comando Start de llenado de filtro")
@@ -437,101 +389,21 @@ class TherapyConfigScreen(QWidget):
         except Exception as e:
             logger.error(f"Error en _start_filter_fill: {e}",exc_info=True)
 
-    def _stop_blood_pump(self):
-        """Maneja el apagado seguro de la bomba de sangre"""
-        try:
-            logger.info("Comando STOP bomba de sangre solicitado")
-
-            # 1. Deshabilitar loop de control
-            # self.on_user_boolean_command("bloodControlLoopEnable", False)
-
-            # 2. Activar secuencia de parada de la bomba
-            self._handle_dual_pump_toggle("bloodPumpStartButton", "bloodPumpStopButton", False)
-
-            # 3. Detener movimiento hacia adelante
-            # self.on_user_boolean_command("bloodPumpFWDButton", False)
-            self.setFocus()
-        except Exception as e:
-            logger.error(f"Error en _stop_blood_pump: {e}", exc_info=True)
-
     def _update_filter_fill_button_state(self, enable: bool):
-        """Habilita/deshabilita botón de llenado de filtro"""
+        """
+        Habilita/deshabilita botón de llenado de filtro.
+        En estado 7, oculta el botón pero mantiene la tarjeta visible.
+        """
         if enable:
             self.btn_filter_fill.setEnabled(True)
             self.btn_filter_fill.setStyleSheet(self.style_enabled)
-            logger.info("Botón Llenado de Filtro → HABILITADO (Estado 7)")
+            self.btn_filter_fill.hide()  # Ocultar botón (la tarjeta se mantiene visible)
+            logger.info("Botón Llenado de Filtro → OCULTO (Estado 7, diálogo modal en control)")
         else:
             self.btn_filter_fill.setEnabled(False)
             self.btn_filter_fill.setStyleSheet(self.style_disabled)
-            logger.debug("Botón Llenado de Filtro → DESHABILITADO")
-
-    def _update_bloop_pump_controls_state(self):   
-        current_phase = None
-        if hasattr(self, 'parent_window') and hasattr(self.parent_window, 'state'):
-            current_phase = self.parent_window.state.current_phase
-        status_code = int(self.current_values.get("primingProcessStatus", 0))
-
-        # Restricción aplicada solo a botones de bomba de sangre.
-        # Se bloquean en RUNNING o en estado 14 de priming.
-        if current_phase == TreatmentPhase.RUNNING or status_code == 14:
-            self.btn_start_blood_pump.setEnabled(False)
-            self.btn_stop_blood_pump.setEnabled(False)
-            self.btn_start_blood_pump.setStyleSheet(self.style_disabled)
-            self.btn_stop_blood_pump.setStyleSheet(self.style_disabled)
-            logger.debug(f"Bomba de sangre bloqueada (phase={current_phase}, priming={status_code})")
-            return
-        
-        pump_start_state = self.current_values.get("bloodPumpStartButton", 0)         
-        pump_stop_state = self.current_values.get("bloodPumpStopButton", 0)
-        # fwd_state = self.current_values.get("bloodPumpFWDButton", 0)
-        
-        logger.info(f" Start: {pump_start_state}, Stop: {pump_stop_state} ") 
-        can_start = True  
-        can_stop = False  
-        # Estado: Bomba funcionando (START debería estar deshabilitado, STOP habilitado)
-        # Esto ocurre cuando el lazo de control está activo, el botón de inicio fue presionado,
-        # el botón de parada NO fue presionado y la dirección es hacia adelante.
-        if (pump_start_state == 1 and 
-            pump_stop_state == 0):
-            can_start = False
-            can_stop = True
-            logger.info("Estado de la bomba: FUNCIONANDO")
-
-        # Estado: Bomba explícitamente detenida (START habilitado, STOP deshabilitado)
-        # Esto ocurre cuando el lazo de control está inactivo, el botón de inicio no fue presionado,
-        # el botón de parada SI fue presionado y la dirección no es hacia adelante.
-        elif (pump_start_state == 0 and 
-              pump_stop_state == 1):
-            can_start = True
-            can_stop = False
-            logger.info("Estado de la bomba: DETENIDA")
-        
-        # Si no encaja en ninguno de los estados anteriores, el comportamiento por defecto ya está definido.
-        # (can_start = True, can_stop = False), lo que significa que la app asume un estado detenido/listo para arrancar.
-        else:
-            logger.info("Estado de la bomba: INDETERMINADO o listo para arrancar (por defecto)")
-            #
-            # can_start = False
-            # can_stop = False
-            # Pero normalmente es mejor que el usuario pueda intentar arrancar si no hay una señal clara de que está corriendo.
-
-        # Referencias a los botones
-        btn_startbp = self.btn_start_blood_pump
-        btn_stop_bp = self.btn_stop_blood_pump
-
-        # Actualizar el estado 'enabled' y el estilo del botón START
-        # Solo actualizamos si el estado ha cambiado para evitar repintados innecesarios
-        if btn_startbp.isEnabled() != can_start:
-            btn_startbp.setEnabled(can_start)
-            btn_startbp.setStyleSheet(self.style_enabled if can_start else self.style_disabled)
-            logger.info(f"Botón START: {'HABILITADO' if can_start else 'DESHABILITADO'}")
-
-        # Actualizar el estado 'enabled' y el estilo del botón STOP
-        if btn_stop_bp.isEnabled() != can_stop:
-            btn_stop_bp.setEnabled(can_stop)
-            # Usa el estilo apropiado para el botón STOP cuando está habilitado/deshabilitado
-            btn_stop_bp.setStyleSheet(self.style_stop_enabled if can_stop else self.style_disabled)
-            logger.info(f"Botón STOP: {'HABILITADO' if can_stop else 'DESHABILITADO'}")
+            self.btn_filter_fill.hide()  # Mantener oculto cuando no se necesita
+            logger.debug("Botón Llenado de Filtro → DESHABILITADO Y OCULTO")
 
     def _handle_single_pump_toggle(self, tag: str, enabled: bool):
         if enabled:
@@ -556,8 +428,8 @@ class TherapyConfigScreen(QWidget):
             # self.toggle_hold_off[stop_tag] = QDateTime.currentMSecsSinceEpoch() + 1000
             
     def open_numpad(self, tag: str, input_widget: ClickableLineEdit, title: str):
-        current_text = input_widget.text()
-        dialog = NumpadDialog(self, initial_value="", title=title)
+        current_text = input_widget.text().strip()
+        dialog = NumpadDialog(self, initial_value=current_text, title=title, step=1)
         if dialog.exec():
             new_value = dialog.get_value()
             if new_value is not None:
@@ -601,26 +473,197 @@ class TherapyConfigScreen(QWidget):
             widget.setText(f"{hours:02d}:{minutes:02d}")
 
     def update_values(self, new_values: dict):
-        """Actualiza solo los campos numéricos y de tiempo"""
-
+        """Actualiza los valores del resumen si no está congelado."""
+        if self._frozen_summary is not None:
+            return
         self.current_values = new_values
-        current_ms = QDateTime.currentMSecsSinceEpoch()
+        self.refresh_summary()
 
-        self.current_values.get("dialyFilterFillButton", 0.0)
-        self.current_values.get("bloodPumpStartButton", 0.0)
-        self.current_values.get("bloodPumpStopButton", 0.0)
-        self._update_input_display(self.input_blood_flow, "bloodFlowControlSetPoint")
-        self._update_input_display(self.input_temperature, "dialyTempControlSetPoint")
-        self._update_input_display(self.input_conductivity, "dialyCondControlSetPoint")
-        self._update_input_display(self.input_dialysate_flow, self.current_values.get("balanceChamberSetTiming", 0.0)) 
-        self._update_input_display(self.lbl_input_UF, self.current_values.get("ultraFilterPumpSpeed", 0.0))
-        self._update_time_display(self.input_duration, "heparineTherapyHours", "heparineTherapyMinutes")
-        self._update_bloop_pump_controls_state()
-        self._refresh_conductivity_profile_button()
-        self._refresh_uf_profile_button()
-        
         if hasattr(self, 'parent_window') and hasattr(self.parent_window, 'state'):
             self.update_state(self.parent_window.state.current_phase)
+
+    def freeze_summary(
+        self, elapsed_seconds: int | None = None, end_time_str: str | None = None, interrupted: bool = False
+    ):
+        """Congela los 14 datos del resumen al concluir la terapia."""
+        if self._frozen_summary is not None and not interrupted:
+            return
+        self._summary_interrupted = interrupted
+        self.lbl_completed_banner.setText(
+            "Sesión interrumpida por corte de energía" if interrupted else "Terapia concluida correctamente"
+        )
+        self._apply_theme_styles()
+        if self._frozen_summary is not None:
+            return
+        snapshot = self._compute_summary_values(
+            elapsed_seconds_override=elapsed_seconds,
+            end_time_override=end_time_str,
+            is_finished=True,
+        )
+        self._frozen_summary = snapshot
+        self._apply_summary_snapshot(snapshot, is_finished=True)
+
+    def unfreeze_summary(self):
+        """Libera el resumen congelado al iniciar una nueva sesión."""
+        self._frozen_summary = None
+        self._summary_interrupted = False
+        self.lbl_completed_banner.setText("Terapia concluida correctamente")
+        self._apply_theme_styles()
+        if hasattr(self, "lbl_completed_banner"):
+            self.lbl_completed_banner.setVisible(False)
+        if hasattr(self, "btn_start_disinfection"):
+            self.btn_start_disinfection.setVisible(False)
+        if hasattr(self, "lbl_manual_return_note"):
+            self.lbl_manual_return_note.setVisible(False)
+        self.refresh_summary()
+
+    def _compute_summary_values(
+        self,
+        elapsed_seconds_override: int | None = None,
+        end_time_override: str | None = None,
+        is_finished: bool = False,
+    ) -> dict[str, str]:
+        values = self.current_values or {}
+        ctrl = getattr(self.parent_window, "treatment_controller", None)
+        tracker = getattr(self.parent_window, "session_tracker", None)
+
+        patient_name = str(values.get("patient_name") or "").strip() or "—"
+
+        start_dt = getattr(tracker, "start_dt", None) if tracker is not None else None
+        start_time = start_dt.strftime("%H:%M:%S") if start_dt is not None else "—"
+
+        end_dt = getattr(tracker, "end_dt", None) if tracker is not None else None
+        if end_time_override:
+            end_time = end_time_override
+        elif is_finished and end_dt is not None:
+            end_time = end_dt.strftime("%H:%M:%S")
+        elif is_finished:
+            end_time = datetime.now().strftime("%H:%M:%S")
+        else:
+            end_time = "—"
+
+        if "ultraFilterCycleCount" in values and values.get("ultraFilterCycleCount") is not None:
+            pulses = safe_int(values.get("ultraFilterCycleCount"), 0)
+            uf_ml = litros_removidos(pulses) * 1000.0
+            uf_final_txt = f"{uf_ml:.0f} mL"
+        else:
+            uf_final_txt = "—"
+
+        elapsed_sec = None
+        if elapsed_seconds_override is not None and elapsed_seconds_override > 0:
+            elapsed_sec = int(elapsed_seconds_override)
+        elif ctrl is not None and hasattr(ctrl, "get_elapsed_seconds"):
+            sec = ctrl.get_elapsed_seconds()
+            if sec is not None and sec > 0:
+                elapsed_sec = int(sec)
+        if elapsed_sec is not None:
+            effective_time_txt = (
+                f"{elapsed_sec // 3600:02d}:{(elapsed_sec % 3600) // 60:02d}:{elapsed_sec % 60:02d}"
+            )
+        else:
+            effective_time_txt = "—"
+
+        if "heparineTherapyHours" in values or "heparineTherapyMinutes" in values:
+            prog_h = safe_int(values.get("heparineTherapyHours", 0), 0)
+            prog_m = safe_int(values.get("heparineTherapyMinutes", 0), 0)
+            programmed_time_txt = f"{prog_h:02d}:{prog_m:02d}:00" if (prog_h > 0 or prog_m > 0) else "—"
+        else:
+            programmed_time_txt = "—"
+
+        raw_qb = values.get("bloodFlowVariableData")
+        if raw_qb is None:
+            raw_qb = values.get("bloodFlowControlSetPoint")
+        qb_val = safe_float(raw_qb, 0.0) if raw_qb is not None else None
+        qb_txt = f"{qb_val:.0f} mL/min" if qb_val is not None else "—"
+
+        if qb_val is not None and qb_val > 0 and elapsed_sec is not None and elapsed_sec > 0:
+            blood_liters = (qb_val * (elapsed_sec / 60.0)) / 1000.0
+            blood_treated_txt = f"{blood_liters:.2f} L"
+        else:
+            blood_treated_txt = "—"
+
+        raw_qd = values.get("balanceChamberSetTiming")
+        if raw_qd is not None:
+            qd_num = safe_float(raw_qd, 0.0)
+            qd_flow = convertir_ciclos_a_flujo(qd_num) if 0.0 < qd_num < 50.0 else qd_num
+            qd_txt = f"{qd_flow:.0f} mL/min"
+        else:
+            qd_txt = "—"
+
+        raw_na = values.get("dialySodiumSetPoint") or values.get("sodium") or values.get("na")
+        cond_prof = getattr(self.parent_window, "conductivity_profile", None)
+        if raw_na is not None:
+            sodium_txt = f"{safe_float(raw_na, 0.0):.1f} mEq/L"
+        elif cond_prof is not None and getattr(cond_prof, "enabled", False):
+            sodium_txt = (
+                f"{getattr(cond_prof, 'start_conductivity', 0.0):.2f}–"
+                f"{getattr(cond_prof, 'end_conductivity', 0.0):.2f} mS/cm"
+            )
+        else:
+            sodium_txt = "—"
+
+        raw_temp = values.get("dialyTempIFProcessData")
+        temp_txt = f"{safe_float(raw_temp, 0.0):.1f} °C" if raw_temp is not None else "—"
+
+        raw_cond = values.get("dialyCondVariableData")
+        cond_txt = f"{safe_float(raw_cond, 0.0):.2f} mS/cm" if raw_cond is not None else "—"
+
+        raw_ktv = values.get("ktv_acumulado")
+        ktv_txt = f"{safe_float(raw_ktv, 0.0):.2f}" if raw_ktv is not None else "—"
+
+        raw_hep = values.get("heparineTherapyDosage")
+        hep_txt = f"{safe_float(raw_hep, 0.0):.2f} mL" if raw_hep is not None else "—"
+
+        return {
+            "patient_name": patient_name,
+            "start_time": start_time,
+            "end_time": end_time,
+            "uf_final": uf_final_txt,
+            "effective_time": effective_time_txt,
+            "programmed_time": programmed_time_txt,
+            "blood_treated": blood_treated_txt,
+            "qb": qb_txt,
+            "qd": qd_txt,
+            "sodium": sodium_txt,
+            "temperature": temp_txt,
+            "conductivity": cond_txt,
+            "ktv": ktv_txt,
+            "heparin_total": hep_txt,
+        }
+
+    def _apply_summary_snapshot(self, snapshot: dict[str, str], is_finished: bool):
+        labels = getattr(self, "_summary_value_labels", {})
+        for key, lbl in labels.items():
+            lbl.setText(snapshot.get(key, "—"))
+        if hasattr(self, "lbl_completed_banner"):
+            self.lbl_completed_banner.setVisible(is_finished)
+        if hasattr(self, "btn_start_disinfection"):
+            self.btn_start_disinfection.setVisible(is_finished)
+            gemma = getattr(getattr(self.parent_window, "state", None), "current_gemma_state", None)
+            self.btn_start_disinfection.setEnabled(getattr(gemma, "code", None) != "PZ")
+        if hasattr(self, "lbl_manual_return_note"):
+            self.lbl_manual_return_note.setVisible(is_finished)
+
+    def refresh_summary(self):
+        """Actualiza los campos del Resumen de la terapia (respeta el snapshot congelado)."""
+        labels = getattr(self, "_summary_value_labels", {})
+        if not labels:
+            return
+
+        if self._frozen_summary is not None:
+            self._apply_summary_snapshot(self._frozen_summary, is_finished=True)
+            return
+
+        ctrl = getattr(self.parent_window, "treatment_controller", None)
+        gemma_state = getattr(getattr(self.parent_window, "state", None), "current_gemma_state", None)
+        gemma_code = getattr(gemma_state, "code", None)
+        is_finished = bool(
+            getattr(ctrl, "therapy_finished_by_time", False)
+            or getattr(ctrl, "therapy_records_closed", False)
+            or gemma_code in ("A2", "A4")
+        )
+        snapshot = self._compute_summary_values(is_finished=is_finished)
+        self._apply_summary_snapshot(snapshot, is_finished=is_finished)
         
 
 
@@ -633,7 +676,8 @@ class TherapyConfigScreen(QWidget):
         2. Convierte mL/min -> Ciclos/timing.
         3. Escribe el valor en ciclos a la máquina.
         """
-        dialog = NumpadDialog(self, initial_value="", title="Flujo Dializante (mL/min)")
+        current_text = self.input_dialysate_flow.text().strip() if hasattr(self, "input_dialysate_flow") else ""
+        dialog = NumpadDialog(self, initial_value=current_text, title="Flujo Dializante (mL/min)", step=50)
         
         if dialog.exec():
             # El usuario ingresó un valor en mL/min (ej: 500)
@@ -659,12 +703,13 @@ class TherapyConfigScreen(QWidget):
   
 
     def _handle_uf_flow_input(self):
-        """Handle UF flow input (L/h → ml/min). Edición manual pisa un perfil UF activo (modo Sin perfil)."""
+        """Handle UF flow input (L/h → ml/min)."""
 
         # 1. Obtener el valor actual del widget para mostrarlo en el numpad
-        current_text = ""
+        current_uf_l_h = float(self.current_values.get("ultraFilterPumpSpeed", 0.0) or 0.0)
+        current_text = f"{current_uf_l_h:g}" if current_uf_l_h > 0 else "0"
 
-        dialog = NumpadDialog(self, initial_value=current_text, title="Flujo UF (L/h)")
+        dialog = NumpadDialog(self, initial_value=current_text, title="Flujo UF (L/h)", step=0.1)
 
         if dialog.exec():
             new_value_str = dialog.get_value()
@@ -674,28 +719,43 @@ class TherapyConfigScreen(QWidget):
                     # 2. Convertir a float una sola vez y validar
                     val_float = float(new_value_str)
 
-                    # 2b. Rango de edición: 0.00 - 2.00 L/h. Fuera de rango: no escribir.
-                    if val_float > 2.0:
-                        if self.parent_window and hasattr(self.parent_window, "show_warning_message"):
-                            self.parent_window.show_warning_message(
-                                "Flujo UF fuera de rango (máximo 2.00 L/h)", 4000
-                            )
+                    if val_float > UF_MAX_LITROS_POR_HORA:
+                        if self.parent_window:
+                            if hasattr(self.parent_window, "show_catalog_message"):
+                                self.parent_window.show_catalog_message("UF_FUERA_RANGO", max_rate="4.00")
+                            elif hasattr(self.parent_window, "show_ack_alert"):
+                                self.parent_window.show_ack_alert("Flujo UF fuera de rango (máximo 4.00 L/h)")
+                            elif hasattr(self.parent_window, "show_warning_message"):
+                                self.parent_window.show_warning_message(
+                                    "Flujo UF fuera de rango (máximo 4.00 L/h)", 4000
+                                )
                         return
                     val_float = max(0.0, val_float)
 
+                    if self.parent_window and hasattr(self.parent_window, "prepare_uf_manual_rate"):
+                        if not self.parent_window.prepare_uf_manual_rate(val_float, show_message=True):
+                            return
+                    elif self.parent_window and hasattr(self.parent_window, "set_uf_goal"):
+                        removed, remaining = self.parent_window.get_uf_recalculation_inputs()
+                        if remaining <= 0:
+                            if hasattr(self.parent_window, "show_catalog_message"):
+                                self.parent_window.show_catalog_message("UF_SIN_TIEMPO")
+                            else:
+                                self.parent_window.show_ack_alert("No queda tiempo de terapia para recalcular la UF.")
+                            return
+                        goal = round(removed + val_float * remaining / 60.0, 2)
+                        if not self.parent_window.set_uf_goal(goal, show_message=True):
+                            return
+
                     # 3. Actualizar la interfaz inmediatamente
-                    if hasattr(self.lbl_input_UF, 'setText'):
+                    if hasattr(self, "lbl_input_UF") and hasattr(self.lbl_input_UF, 'setText'):
                         self.lbl_input_UF.setText(f"{val_float:.2f}")
 
                     # 4. Realizar el cálculo matemático con el número, NO con el texto
-                    ml_min = convertir_litros_h_a_ml_min(val_float)
-
-                    # 5. Editar el numpad manualmente cancela un perfil UF activo (el usuario lo pisa a propósito).
-                    if self.parent_window and hasattr(self.parent_window, "is_uf_profile_active"):
-                        if self.parent_window.is_uf_profile_active():
-                            self.parent_window.disable_uf_profile(show_message=False)
+                    ml_min = min(convertir_litros_h_a_ml_min(val_float), UF_MAX_ML_POR_MINUTO)
 
                     # 6. Enviar al controlador
+                    self.current_values["ultraFilterPumpSpeed"] = val_float
                     self.on_user_input_setpoint("ultraFilterPumpSpeed", ml_min)
 
                     # 7. Bloquear actualización de lectura por 3 segundos para dar tiempo al PLC
@@ -767,9 +827,9 @@ class TherapyConfigScreen(QWidget):
             and hasattr(self.parent_window, "is_uf_profile_active")
             and hasattr(self.parent_window, "disable_uf_profile")
         ):
-            can_open, _msg = self.parent_window.can_configure_uf_profile()
-            if not can_open and self.parent_window.is_uf_profile_active():
-                self.parent_window.disable_uf_profile(show_message=True)
+            can_open, msg = self.parent_window.can_configure_uf_profile()
+            if not can_open:
+                self.parent_window.show_ack_alert(msg)
                 return
 
         if hasattr(self.parent_window, "show_uf_profile_screen"):
@@ -791,39 +851,14 @@ class TherapyConfigScreen(QWidget):
             self.btn_uf_profile.setStyleSheet(self.profile_btn_style)
 
     def update_state(self, phase: TreatmentPhase):
-        """Actualiza el estado de botones de bomba de sangre y deja el resto habilitado."""
-        treatment_mode = int(self.current_values.get("treatmentModeSelection", 0))
-        status_code = int(self.current_values.get("primingProcessStatus", 0))
+        """Actualiza el resumen según la fase del tratamiento."""
+        self.refresh_summary()
 
-        logger.debug(f"TherapyConfigScreen - update_state: Phase={phase.name}, Status={status_code}")
-
-        # ==================== BOTÓN LLENADO DE FILTRO ====================
-        if phase == TreatmentPhase.PREPARING and status_code == 7:
-            self._update_filter_fill_button_state(True)   # Solo se habilita en estado 7
-        else:
-            self._update_filter_fill_button_state(False)
-
-        # ==================== BOTONES BOMBA DE SANGRE ====================
-        self._update_bloop_pump_controls_state()
-
-        # ==================== OTROS BOTONES / CONTROLES ====================
-        # Mantener inputs habilitados incluso durante terapia activa (RUNNING/PAUSED)
-        enabled_inputs = phase not in (TreatmentPhase.CLEANING, TreatmentPhase.ERROR)
-
-        for widget in [self.input_blood_flow, self.input_dialysate_flow,
-                       self.lbl_input_UF, self.input_temperature, self.input_conductivity,
-                       self.input_duration]:
-            if hasattr(widget, 'setEnabled'):
-                widget.setEnabled(enabled_inputs)
-
-        if hasattr(self, "btn_conductivity_profile"):
-            self.btn_conductivity_profile.setEnabled(enabled_inputs)
-
-        if hasattr(self, "btn_uf_profile"):
-            self.btn_uf_profile.setEnabled(enabled_inputs)
-
-   
+    def update_gemma_state(self, gemma_state):
+        """Actualiza el resumen según el estado GEMMA."""
+        self.refresh_summary()
 
     def showEvent(self, event):
         super().showEvent(event)
+        self.refresh_summary()
         self.setFocus()

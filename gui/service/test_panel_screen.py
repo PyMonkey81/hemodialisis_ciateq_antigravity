@@ -409,6 +409,15 @@ class TestPanelScreen(QWidget):
         layout.addWidget(self.led_area, 0, 3, 1, 1) # led_area now takes col 3
         layout.addWidget(self.bottom_control, 1, 0, 1, 4) # bottom_control now takes col 0, 1, 2, 3
 
+        close_row = QHBoxLayout()
+        close_row.addStretch()
+        self.btn_close = QPushButton("Cerrar")
+        self.btn_close.setFixedSize(180, 52)
+        if self.parent_window and hasattr(self.parent_window, "show_options_screen"):
+            self.btn_close.clicked.connect(self.parent_window.show_options_screen)
+        close_row.addWidget(self.btn_close)
+        layout.addLayout(close_row, 2, 0, 1, 4)
+
 
     def _add_output_row(self, grid, row, col, label_text, unit_text, label_style="", indicator_style=""):
         """Helper to add a labeled output row (label + value + unit)."""
@@ -488,7 +497,12 @@ class TestPanelScreen(QWidget):
         self._update_label_display(self.label_cond_ef, self.current_values.get("dialyConductIFProcessData", 0.0),1)
         self._update_label_display(self.label_cond_sf, self.current_values.get("dialyConductOFProcessData", 0.0),1)
 
-        self._update_label_display(self.label_temp_ef, self.current_values.get("dialyTempIFProcessData",0.0),1) # temperatura a la entrada del filtro 
+        # Usar promedio de temperatura solo para display de T. Dial. EF
+        if hasattr(self, 'parent_window') and hasattr(self.parent_window, '_get_temperature_display_value'):
+            temp_ef_display = self.parent_window._get_temperature_display_value()
+        else:
+            temp_ef_display = self.current_values.get("dialyTempIFProcessData", 0.0)
+        self._update_label_display(self.label_temp_ef, temp_ef_display, 1) # temperatura a la entrada del filtro 
         self._update_label_display(self.label_temp_sf, self.current_values.get("dialyTempIOFProcessData",0.0),1) # temperatura a la salida del filtro
         self._update_input_display(self.label_temp_tank,self.current_values.get("dialyTempVariableData",0.0))  #Calculo de control de temperatura de dializante 
         

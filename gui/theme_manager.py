@@ -526,13 +526,13 @@ class ThemeManager(QObject):
             QLabel#val_large_green {{
                 color: {t["val_temp"]};
                 font-family: {mono};
-                font-size: 50px;
+                font-size: 78px;
                 font-weight: bold;
             }}
             QLabel#val_large_cyan {{
                 color: {t["val_uf"]};
                 font-family: {mono};
-                font-size: 50px;
+                font-size: 78px;
                 font-weight: bold;
             }}
             QLineEdit, ClickableLineEdit {{

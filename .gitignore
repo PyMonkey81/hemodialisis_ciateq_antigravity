@@ -115,3 +115,6 @@ $RECYCLE.BIN/
 # Windows shortcuts
 *.lnk
 
+
+# Videos pesados (>100 MB límite GitHub)
+docs/doc_enfermeria/*.mp4

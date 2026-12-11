@@ -51,6 +51,11 @@ class OptionsScreen(QWidget):
         self.title_label = QLabel("AJUSTES Y CONFIGURACIÓN DE SERVICIO")
         self.title_label.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
         header_row.addWidget(self.title_label)
+        self.btn_close = QPushButton("Cerrar")
+        self.btn_close.setFixedSize(160, 48)
+        if self.parent_window and hasattr(self.parent_window, "show_dialysis_screen"):
+            self.btn_close.clicked.connect(self.parent_window.show_dialysis_screen)
+        header_row.addWidget(self.btn_close)
         header_row.addStretch()
 
         # Selector rápido de tema en la barra superior de Servicio
@@ -92,6 +97,7 @@ class OptionsScreen(QWidget):
             ("Alarmas\nServicio Técnico", getattr(self.parent_window, "show_alarm_service_screen_config", lambda: None)),
             ("Modos de\nDesinfección", getattr(self.parent_window, "show_cleanning_config_screen", lambda: None)),
             ("Temas y Apariencia\nVisual", getattr(self.parent_window, "show_theme_config_screen", lambda: None)),
+            ("Configuración de\ndispositivos", getattr(self.parent_window, "show_nibp_screen", lambda: None)),
         ]
 
         cols = 5
@@ -108,7 +114,8 @@ class OptionsScreen(QWidget):
 
         for c in range(cols):
             buttons_layout.setColumnStretch(c, 1)
-        for r in range(2):
+        rows = (len(options) + cols - 1) // cols
+        for r in range(rows):
             buttons_layout.setRowStretch(r, 1)
 
         main_layout.addWidget(self.buttons_frame, stretch=1)

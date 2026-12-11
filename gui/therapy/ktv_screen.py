@@ -1,6 +1,6 @@
 # gui/therapy/ktv_screen.py
 from PySide6.QtWidgets import (
-    QGridLayout, QWidget, QLabel, QPushButton,
+    QGridLayout, QHBoxLayout, QWidget, QLabel, QPushButton,
     QVBoxLayout, QSizePolicy, QFrame, QComboBox, QListWidget
 )
 from PySide6.QtCore import Qt, QDateTime
@@ -14,6 +14,7 @@ from datetime import datetime
 from shiboken6 import isValid
 from core.state_manager import TreatmentPhase
 from gui.theme_manager import ThemeManager
+from utilities.platform_runtime import get_runtime_data_path
 
 logger = logging.getLogger(__name__)
 
@@ -103,7 +104,7 @@ class KTVScreen(QWidget):
         self.display_bioz.setAlignment(Qt.AlignCenter)
         dl0.addWidget(self.display_bioz, 0, 1)
 
-        label_volume_heitmann = QLabel("Volumen Heitmann (L):")
+        label_volume_heitmann = QLabel("Volumen calculado (L):")
         self.themed_labels.append(label_volume_heitmann)
         dl0.addWidget(label_volume_heitmann, 1, 0)
         self.display_heitmann = QLabel("--- L")
@@ -123,11 +124,9 @@ class KTVScreen(QWidget):
         self.lbl_freq_indicator = QLabel("● Deshabilitado")
         self.lbl_freq_indicator.setAlignment(Qt.AlignCenter)
 
-        self.combo_freq = QComboBox()
-        self.combo_freq.addItems(["15 minutos", "30 minutos", "Deshabilitado"])
-        self.combo_freq.setCurrentIndex(2)
-        self._selected_frequency_index = self.combo_freq.currentIndex()
-        self.combo_freq.currentIndexChanged.connect(self._on_frequency_changed)
+        self.lbl_freq_status = QLabel("Deshabilitado")
+        self.lbl_freq_status.setAlignment(Qt.AlignCenter)
+        self.themed_values.append(self.lbl_freq_status)
 
         self.btn_run_ktv = QPushButton("Iniciar Cálculo Kt/V Manual")
         self.btn_run_ktv.clicked.connect(self._on_run_ktv_now)
@@ -136,7 +135,7 @@ class KTVScreen(QWidget):
         self.themed_labels.append(self.lbl_next_schedule)
 
         dl1.addWidget(freq_label, 0, 0)
-        dl1.addWidget(self.combo_freq, 0, 1)
+        dl1.addWidget(self.lbl_freq_status, 0, 1)
         dl1.addWidget(self.lbl_freq_indicator, 0, 2)
         dl1.addWidget(self.btn_run_ktv, 0, 3)
         dl1.addWidget(self.lbl_next_schedule, 1, 0, 1, 4)
@@ -168,11 +167,25 @@ class KTVScreen(QWidget):
         layout.addWidget(data_container2, 1, 1)
         layout.addWidget(self.plot_frame, 2, 0, 1, 2)
 
+        close_row = QHBoxLayout()
+        close_row.addStretch()
+        self.btn_close = QPushButton("Cerrar")
+        self.btn_close.setFixedSize(180, 52)
+        if self.parent_window and hasattr(self.parent_window, "show_dialysis_screen"):
+            self.btn_close.clicked.connect(self.parent_window.show_dialysis_screen)
+        close_row.addWidget(self.btn_close)
+        layout.addLayout(close_row, 3, 0, 1, 2)
+
         layout.setRowStretch(0, 2)
         layout.setRowStretch(1, 2)
         layout.setRowStretch(2, 6)
 
         self.setLayout(layout)
+        self.refresh_frequency_display()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self.refresh_frequency_display()
 
     def init_plot(self):
         """Inicializa los parámetros de la gráfica pyqtgraph con dos ejes Y."""
@@ -263,25 +276,7 @@ class KTVScreen(QWidget):
             QPushButton:disabled {{ background: {tokens['btn_disabled_bg']}; color: {tokens['btn_disabled_text']}; }}
         """)
 
-        # Combo frecuencia: estilo homologado para que no sea negro
-        if hasattr(self, "combo_freq"):
-            self.combo_freq.setStyleSheet(f"""
-                QComboBox {{
-                    color: {tokens['text_primary']};
-                    background: {tokens['bg_input']};
-                    font-size: 20px;
-                    font-weight: bold;
-                    border: 2px solid {tokens['border_input']};
-                    border-radius: 8px;
-                    padding: 6px;
-                }}
-                QComboBox QAbstractItemView {{
-                    background-color: {tokens['bg_card']};
-                    color: {tokens['text_primary']};
-                    selection-background-color: {tokens['primary']};
-                    selection-color: {tokens.get('text_on_primary', '#374151') if is_mono else '#FFFFFF'};
-                }}
-            """)
+
 
         self.results_list.setStyleSheet(f"""
             QListWidget {{
@@ -303,31 +298,85 @@ class KTVScreen(QWidget):
                 ax.setPen(pg.mkPen(tokens["plot_axis"]))
                 ax.setTextPen(pg.mkPen(tokens["plot_axis"]))
 
-        selected_text = self.combo_freq.currentText()
-        _, color, badge = self._FREQ_MAP.get(selected_text, (0, "#94a3b8", "● Deshabilitado"))
-        self.lbl_freq_indicator.setText(badge)
-        self.lbl_freq_indicator.setStyleSheet(
-            f"color: {color}; font-size: 18px; font-weight: bold; "
-            f"background: {tokens['bg_card_alt']}; border: 1px solid {tokens['border_card']}; "
-            f"border-radius: 8px; padding: 4px 10px;"
-        )
+        self.refresh_frequency_display()
+
+    def _get_controller_frequency_minutes(self) -> int:
+        ktv_ctrl = getattr(self.parent_window, "ktv_controller", None)
+        if ktv_ctrl and hasattr(ktv_ctrl, "get_automatic_frequency_minutes"):
+            return int(ktv_ctrl.get_automatic_frequency_minutes())
+        return 0
+
+    def refresh_frequency_display(self):
+        bioz_ok, bioz_reason = self._is_bioz_available()
+        freq = self._get_controller_frequency_minutes()
+        tokens = ThemeManager.get_tokens()
+        if not bioz_ok:
+            if "deshabilitado" in bioz_reason.lower():
+                status_text, color, badge = (bioz_reason, "#94a3b8", "● Deshabilitado")
+            else:
+                status_text, color, badge = (bioz_reason, "#ef4444", "● Sin conexión")
+        elif freq == 15:
+            status_text, color, badge = ("Habilitado, cada 15 min", "#22c55e", "● 15 min")
+        elif freq == 30:
+            status_text, color, badge = ("Habilitado, cada 30 min", "#3b82f6", "● 30 min")
+        else:
+            status_text, color, badge = ("Deshabilitado", "#94a3b8", "● Deshabilitado")
+
+        lbl_status = getattr(self, "lbl_freq_status", None)
+        if lbl_status and isValid(lbl_status):
+            lbl_status.setText(status_text)
+
+        lbl_ind = getattr(self, "lbl_freq_indicator", None)
+        if lbl_ind and isValid(lbl_ind):
+            lbl_ind.setText(badge)
+            lbl_ind.setStyleSheet(
+                f"color: {color}; font-size: 18px; font-weight: bold; "
+                f"background: {tokens['bg_card_alt']}; border: 1px solid {tokens['border_card']}; "
+                f"border-radius: 8px; padding: 4px 10px;"
+            )
+
+    def _is_bioz_available(self) -> tuple[bool, str]:
+        ctrl = getattr(self.parent_window, "ktv_controller", None) if self.parent_window else None
+        if ctrl is not None and hasattr(ctrl, "_is_bioz_available"):
+            return ctrl._is_bioz_available()
+        return True, ""
 
     def update_state(self, phase: TreatmentPhase):
         btn = getattr(self, "btn_run_ktv", None)
-        combo = getattr(self, "combo_freq", None)
         lbl_schedule = getattr(self, "lbl_next_schedule", None)
 
-        if btn is None or combo is None or lbl_schedule is None:
+        if btn is None or lbl_schedule is None:
             return
-        if not isValid(btn) or not isValid(combo) or not isValid(lbl_schedule):
+        if not isValid(btn) or not isValid(lbl_schedule):
             return
 
-        active = phase == TreatmentPhase.RUNNING
+        bioz_ok, bioz_reason = self._is_bioz_available()
+        active = phase == TreatmentPhase.RUNNING and bioz_ok
         btn.setEnabled(active)
-        combo.setEnabled(phase in (TreatmentPhase.IDLE, TreatmentPhase.PAUSED, TreatmentPhase.RUNNING))
+        self.refresh_frequency_display()
 
-        if phase not in (TreatmentPhase.RUNNING, TreatmentPhase.PAUSED):
+        if not bioz_ok:
+            lbl_schedule.setText(f"Próxima medición: {bioz_reason}")
+        elif phase in (TreatmentPhase.PREPARING, TreatmentPhase.READY):
+            freq = self._get_controller_frequency_minutes()
+            if freq in (15, 30):
+                lbl_schedule.setText(f"Al iniciar: cada {freq} min")
+            else:
+                lbl_schedule.setText("Próxima medición: No programado")
+        elif phase not in (TreatmentPhase.RUNNING, TreatmentPhase.PAUSED):
             lbl_schedule.setText("Próxima medición: No programado")
+
+    def update_gemma_state(self, gemma_state):
+        """Aplica restricciones GEMMA y disponibilidad BioZ en pantalla Kt/V."""
+        btn = getattr(self, "btn_run_ktv", None)
+        if btn is None or not isValid(btn):
+            return
+        bioz_ok, _ = self._is_bioz_available()
+        code = getattr(gemma_state, "code", None)
+        if not bioz_ok or code in ("PZ", "D1", "D2", "A5", "F3", "F4"):
+            btn.setEnabled(False)
+        elif code == "D3":
+            btn.setEnabled(True)
 
     def update_patient_data(self, new_values: dict):
         required_widgets = [
@@ -428,31 +477,6 @@ class KTVScreen(QWidget):
             return
         label.setText(f"Próxima medición: {next_measurement_time_str}")
 
-    _FREQ_MAP = {
-        "15 minutos":  (15,  "#22c55e", "● 15 min"),
-        "30 minutos":  (30,  "#3b82f6", "● 30 min"),
-        "Deshabilitado": (0, "#94a3b8", "● Deshabilitado"),
-    }
-
-    def _on_frequency_changed(self, index: int):
-        self._selected_frequency_index = index
-        selected_text = self.combo_freq.currentText()
-        freq_min, color, badge = self._FREQ_MAP.get(selected_text, (0, "#94a3b8", "● Deshabilitado"))
-        tokens = ThemeManager.get_tokens()
-
-        lbl = getattr(self, "lbl_freq_indicator", None)
-        if lbl and isValid(lbl):
-            lbl.setText(badge)
-            lbl.setStyleSheet(
-                f"color: {color}; font-size: 18px; font-weight: bold; "
-                f"background: {tokens['bg_card_alt']}; border: 1px solid {tokens['border_card']}; "
-                f"border-radius: 8px; padding: 4px 10px;"
-            )
-
-        if hasattr(self.parent_window, 'ktv_controller') and self.parent_window.ktv_controller:
-            self.parent_window.ktv_controller.set_automatic_frequency(freq_min)
-            logger.info(f"Frecuencia de cálculo automático de Kt/V cambiada a {freq_min} minutos.")
-
     def _on_run_ktv_now(self):
         if hasattr(self.parent_window, 'ktv_controller') and self.parent_window.ktv_controller:
             self.parent_window.ktv_controller.start_manual_measurement()
@@ -469,8 +493,9 @@ class KTVScreen(QWidget):
             return None
 
         try:
-            os.makedirs("logs/ktv_reports", exist_ok=True)
-            filename = f"logs/ktv_reports/ktv_{datetime.now().strftime('%Y%m%d_%H%M%S')}.csv"
+            reports_dir = get_runtime_data_path("logs", "ktv_reports")
+            reports_dir.mkdir(parents=True, exist_ok=True)
+            filename = str(reports_dir / f"ktv_{datetime.now().strftime('%Y%m%d_%H%M%S')}.csv")
             fieldnames = ["timestamp", "heitmann_l", "ktv", "type", "therapy_minutes"]
 
             with open(filename, 'w', newline='', encoding='utf-8') as f:
@@ -502,10 +527,8 @@ class KTVScreen(QWidget):
         self._waiting_manual_result = False
         self._manual_pending_row = -1
         self._last_calc_signature = ""
-        if preserve_frequency:
-            self.combo_freq.blockSignals(True)
-            self.combo_freq.setCurrentIndex(self._selected_frequency_index)
-            self.combo_freq.blockSignals(False)
-        else:
-            self.combo_freq.setCurrentIndex(2)
-            self._selected_frequency_index = 2
+        if not preserve_frequency:
+            ktv_ctrl = getattr(self.parent_window, "ktv_controller", None)
+            if ktv_ctrl and hasattr(ktv_ctrl, "set_automatic_frequency"):
+                ktv_ctrl.set_automatic_frequency(0)
+        self.refresh_frequency_display()
