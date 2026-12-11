@@ -269,8 +269,8 @@ class TelemetryInlet:
 
                                 if not self.window.current_treatment_start:
                                     self.window.current_treatment_start = QDateTime.currentDateTime()
-                                # Logger: nueva sesión o reanudación
-                                is_resuming = (old_phase == TreatmentPhase.PAUSED)
+                                # Logger: nueva sesión o reanudación (incluye bypass vivo 14 <-> 9 en RUNNING)
+                                is_resuming = old_phase in (TreatmentPhase.PAUSED, TreatmentPhase.RUNNING)
                                 treatment_controller._setup_treatment_logger(is_resuming)
 
                             elif new_phase == TreatmentPhase.PAUSED:

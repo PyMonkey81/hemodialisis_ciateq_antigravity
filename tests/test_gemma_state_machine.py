@@ -92,9 +92,42 @@ class TestHardwareGemmaMapper:
         assert HardwareStateMapper.get_gemma_state(14, 0)[:2] == (GemmaState.F1, TreatmentPhase.RUNNING)
         assert HardwareStateMapper.get_gemma_state(15, 0)[:2] == (GemmaState.A3, TreatmentPhase.PAUSED)
         assert HardwareStateMapper.get_gemma_state(16, 0)[:2] == (GemmaState.A4, TreatmentPhase.IDLE)
-        assert HardwareStateMapper.get_gemma_state(9, 0)[0] == GemmaState.D3
+        assert HardwareStateMapper.get_gemma_state(9, 0)[:3] == (
+            GemmaState.D3,
+            TreatmentPhase.RUNNING,
+            "BYPASS DE DIALIZADO",
+        )
+        assert HardwareStateMapper.get_gemma_state(10, 0)[:3] == (
+            GemmaState.A3,
+            TreatmentPhase.PAUSED,
+            "TANQUE / PAUSA",
+        )
+        assert HardwareStateMapper.get_gemma_state(11, 0)[:3] == (
+            GemmaState.A3,
+            TreatmentPhase.PAUSED,
+            "CIERRE",
+        )
         assert HardwareStateMapper.get_gemma_state(12, 0)[0] == GemmaState.D3
         assert HardwareStateMapper.get_gemma_state(6, 3)[:2] == (GemmaState.F3, TreatmentPhase.CLEANING)
+
+    def test_live_bypass_and_preparing_statuses(self):
+        assert HardwareStateMapper.PREPARING_STATUSES == {2, 3, 4, 5, 6, 7, 8, 12}
+        assert HardwareStateMapper.get_phase(9) == TreatmentPhase.RUNNING
+        assert HardwareStateMapper.get_display_text(9) == "BYPASS DE DIALIZADO"
+        assert HardwareStateMapper.get_phase(10) == TreatmentPhase.PAUSED
+        assert HardwareStateMapper.get_display_text(10) == "TANQUE / PAUSA"
+        assert HardwareStateMapper.get_phase(11) == TreatmentPhase.PAUSED
+        assert HardwareStateMapper.get_phase(11) != TreatmentPhase.IDLE
+        assert HardwareStateMapper.get_display_text(11) == "CIERRE"
+        assert HardwareStateMapper.get_phase(15) == TreatmentPhase.PAUSED
+        assert HardwareStateMapper.get_display_text(15) == "PAUSA DE SANGRE"
+        assert HardwareStateMapper.get_phase(16) == TreatmentPhase.IDLE
+        assert HardwareStateMapper.get_phase(7) == TreatmentPhase.PREPARING
+        assert HardwareStateMapper.get_display_text(7) == "COLOCAR FILTRO"
+        assert HardwareStateMapper.should_count_operation_time(14) is True
+        assert HardwareStateMapper.should_count_operation_time(9) is False
+        assert HardwareStateMapper.should_count_operation_time(10) is False
+        assert HardwareStateMapper.should_count_operation_time(11) is False
 
 
 class TestGemmaAlarmsAndControllerIntegration:
@@ -218,5 +251,45 @@ class TestGemmaAlarmsAndControllerIntegration:
         assert modo_de_gemma(GemmaState.F1) == "TERAPIA"
         assert modo_de_gemma(GemmaState.D3) == "TERAPIA"
         assert modo_de_gemma(GemmaState.F3) == "LIMPIEZA"
+
+    def test_live_bypass_14_to_9_to_14_keeps_session_and_does_not_pause(self):
+        from unittest.mock import Mock
+        from connection.telemetry_inlet import TelemetryInlet
+
+        sm = AppStateManager()
+        sm.set_gemma_state(GemmaState.F2, "Preparar")
+        sm.set_gemma_state(GemmaState.F1, "Terapia")
+
+        controller = Mock()
+        window = SimpleNamespace(
+            state=sm,
+            treatment_controller=controller,
+            hardware_mapper=HardwareStateMapper(),
+            current_values={"primingProcessStatus": 14, "treatmentModeSelection": 0},
+            ignore_tags_until={},
+            alarm_system=None,
+            _last_priming_status=14,
+            current_process_status=Mock(),
+            current_treatment_start="started",
+            _update_header_during_filter_fill=Mock(),
+            screen_state_manager=SimpleNamespace(update_all_screens=lambda phase: None),
+            register_treatment_session=Mock(),
+            _write_boolean_command=Mock(),
+        )
+        telemetry = TelemetryInlet(window)
+
+        telemetry.update_value("primingProcessStatus", 9)
+        assert sm.current_gemma_state == GemmaState.D3
+        assert sm.current_phase == TreatmentPhase.RUNNING
+        controller.pause_treatment.assert_not_called()
+        controller.pause_therapy_timer.assert_not_called()
+        controller._setup_treatment_logger.assert_called_with(True)
+        window._write_boolean_command.assert_not_called()
+
+        telemetry.update_value("primingProcessStatus", 14)
+        assert sm.current_gemma_state == GemmaState.F1
+        assert sm.current_phase == TreatmentPhase.RUNNING
+        controller._setup_treatment_logger.assert_called_with(True)
+        window.register_treatment_session.assert_not_called()
         assert modo_de_gemma(GemmaState.D1) == "FALLO"
         assert modo_de(GemmaState.A5) == "FALLO"

@@ -112,18 +112,22 @@ def sync_state_with_hardware(window):
         else:
             window.state.set_phase(TreatmentPhase.RUNNING, reason)
         window.screen_state_manager.update_all_screens(TreatmentPhase.RUNNING)
-    elif status_code == 15:
+    elif status_code in (10, 11, 15):
         if use_gemma:
             window.state.set_gemma_state(GemmaState.A3, reason=reason)
         else:
             window.state.set_phase(TreatmentPhase.PAUSED, reason)
         window.screen_state_manager.update_all_screens(TreatmentPhase.PAUSED)
-    elif status_code in [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]:
+    elif status_code == 9:
         if use_gemma:
-            if status_code in (9, 12):
+            window.state.set_gemma_state(GemmaState.D3, reason=reason, phase_override=TreatmentPhase.RUNNING)
+        else:
+            window.state.set_phase(TreatmentPhase.RUNNING, reason)
+        window.screen_state_manager.update_all_screens(TreatmentPhase.RUNNING)
+    elif status_code in [2, 3, 4, 5, 6, 7, 8, 12]:
+        if use_gemma:
+            if status_code == 12:
                 window.state.set_gemma_state(GemmaState.D3, reason=reason, phase_override=TreatmentPhase.PREPARING)
-            elif status_code == 10:
-                window.state.set_gemma_state(GemmaState.A4, reason=reason, phase_override=TreatmentPhase.PREPARING)
             else:
                 window.state.set_gemma_state(GemmaState.F2, reason=reason)
         else:

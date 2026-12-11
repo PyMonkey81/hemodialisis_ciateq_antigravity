@@ -15,6 +15,9 @@ class HardwareStateMapper:
 
     STATUS_TO_PHASE = {
         1: TreatmentPhase.IDLE,
+        9: TreatmentPhase.RUNNING,
+        10: TreatmentPhase.PAUSED,
+        11: TreatmentPhase.PAUSED,
         13: TreatmentPhase.READY,
         14: TreatmentPhase.RUNNING,
         15: TreatmentPhase.PAUSED,
@@ -23,16 +26,17 @@ class HardwareStateMapper:
 
     STATUS_TO_GEMMA = {
         1: GemmaState.A1,    # ESPERA
-        9: GemmaState.D3,    # Bypass (modo degradado)
-        10: GemmaState.A4,   # Cerrado (parada obtenida)
+        9: GemmaState.D3,    # BYPASS DE DIALIZADO (modo degradado, sangre sigue)
+        10: GemmaState.A3,   # TANQUE / PAUSA
+        11: GemmaState.A3,   # CIERRE (cierra registros en 16, no aquí)
         12: GemmaState.D3,   # Ultrafilt. Off (modo degradado)
         13: GemmaState.F2,   # LISTO PARA INICIAR (subfase READY)
         14: GemmaState.F1,   # TERAPIA EN CURSO
-        15: GemmaState.A3,   # PAUSA
+        15: GemmaState.A3,   # PAUSA DE SANGRE
         16: GemmaState.A4,   # TRATAMIENTO DETENIDO
     }
 
-    PREPARING_STATUSES = set(range(2, 13))
+    PREPARING_STATUSES = {2, 3, 4, 5, 6, 7, 8, 12}
 
     @staticmethod
     def get_gemma_state(status_code: int, treatment_mode: int = 0) -> Tuple[GemmaState, TreatmentPhase, str]:
@@ -100,12 +104,13 @@ class HardwareStateMapper:
             6: "INFUSIÓN",           # Solo se ve si NO es limpieza
             7: "COLOCAR FILTRO",
             8: "Diálisis",
-            9: "Bypass",
-            10: "Cerrado",
+            9: "BYPASS DE DIALIZADO",
+            10: "TANQUE / PAUSA",
+            11: "CIERRE",
             12: "Ultrafilt. Off",
             13: "LISTO PARA\nINICIAR ",
             14: "TERAPIA EN CURSO",
-            15: "PAUSA",
+            15: "PAUSA DE SANGRE",
             16: "TRATAMIENTO\n DETENIDO",
         }
 
