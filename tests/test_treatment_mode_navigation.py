@@ -1108,32 +1108,37 @@ def test_treatment_mode_dialog_hides_hdf_and_preserves_codes(qapp):
     from gui.components.treatment_mode_modal import TREATMENT_MODE_OPTIONS
 
     assert TREATMENT_MODE_OPTIONS == [
-        ("Hemodiálisis (HD)", 0),
+        ("Hemodiálisis (HD)", 1),
         ("Ultrafiltración (UF)", 2),
         ("Desinfección / Limpieza", 3),
     ]
 
-    # Si el valor actual es 1 (HDF), marca HD solo en pantalla sin emitir nada al abrir
-    dlg = TreatmentModeDialog(current_mode=1)
+    # Si el valor actual es 0, marca HD (1) solo en pantalla sin emitir nada al abrir
+    dlg = TreatmentModeDialog(current_mode=0)
     sent = []
     dlg.request_setpoint_change.connect(lambda tag, val: sent.append((tag, val)))
-    assert dlg.button_group.checkedId() == 0
+    assert dlg.button_group.checkedId() == 1
     assert sent == []
-    assert dlg.button_group.button(1) is None
+    assert dlg.button_group.button(0) is None
     assert dlg.button_group.button(2).text() == "Ultrafiltración (UF)"
 
+    # Al pulsar Aceptar con HD seleccionada emite 1.0
+    dlg._on_accept()
+    assert sent == [("treatmentModeSelection", 1.0)]
+
     # Al pulsar Aceptar con UF seleccionada emite 2.0
+    sent.clear()
     dlg.button_group.button(2).setChecked(True)
     dlg._on_accept()
     assert sent == [("treatmentModeSelection", 2.0)]
 
-    # MainShell.refresh_treatment_selected conserva 1 -> "HDF"
+    # MainShell.refresh_treatment_selected muestra 1 -> "HD"
     win = QWidget()
     win.current_values = {"treatmentModeSelection": 1}
     win.treatment_mode_selected = QLabel()
     shell = MainShell(win)
     shell.refresh_treatment_selected()
-    assert win.treatment_mode_selected.text() == "HDF"
+    assert win.treatment_mode_selected.text() == "HD"
 
 
 def test_summary_freeze_disinfection_and_report_fields(qapp):

@@ -431,7 +431,7 @@ class HemodialysisHMI(QMainWindow):
         self._last_priming_status = -1
         self._treatment_map = {
             0: "Hemodiálisis",
-            1: "Hemodiafiltración",
+            1: "Hemodiálisis",
             2: "Ultrafiltración",
             3: "Limpieza"
         }

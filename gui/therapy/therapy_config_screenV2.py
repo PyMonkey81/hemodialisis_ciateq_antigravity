@@ -10,12 +10,14 @@ from PySide6.QtCore import Qt, Signal, QDateTime, QEvent
 
 from gui.components.ui_components import ClickableLineEdit
 from gui.components.numpad_modal import NumpadDialog
+from gui.components.time_numpad_modal import TimeNumpadDialog
 from gui.theme_manager import ThemeManager
 from logic.calculos import (
     UF_MAX_LITROS_POR_HORA,
     UF_MAX_ML_POR_MINUTO,
     convertir_ciclos_a_flujo,
-    convertir_litros_h_a_ml_min,
+    convertir_litros_h_a_ml_min, 
+    convertir_flujo_a_ciclos,
 )
 from logic.uf_volume import litros_removidos
 from core.state_manager import TreatmentPhase

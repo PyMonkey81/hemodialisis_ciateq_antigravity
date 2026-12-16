@@ -638,7 +638,7 @@ class MainShell:
     def refresh_treatment_selected(self):
         short_mode_map = {
             0: "HD",
-            1: "HDF",
+            1: "HD",
             2: "UF",
             3: "Desinfección",
         }
