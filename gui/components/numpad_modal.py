@@ -159,6 +159,8 @@ class NumpadDialog(QDialog):
             **self._colors_from_theme_manager(),
             **self.THEMES.get(theme, {}),
         }
+        self._colors = colors
+        self._replace_on_first_input = bool(str(initial_value).strip())
 
 
         # Frameless + modal for full touch experience
@@ -203,17 +205,7 @@ class NumpadDialog(QDialog):
         self.display.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
         self.display.setReadOnly(True)
         self.display.setFont(QFont("Arial", 36, QFont.Bold))
-        self.display.setStyleSheet(f"""
-            QLineEdit {{
-                font-size: 36px;
-                font-family: "Arial";
-                font-weight: bold;                background-color: {colors['display_bg']};
-                color: {colors['display_color']};
-                border: 2px solid {colors['display_border']};
-                border-radius: 10px;
-                padding: 0 15px;
-            }}
-        """)
+        self._update_display_style()
 
         main_layout.addWidget(self.display)
 
@@ -358,10 +350,33 @@ class NumpadDialog(QDialog):
 
         main_layout.addLayout(action_layout)
 
+    def _update_display_style(self):
+        colors = self._colors
+        bg = "#bfdbfe" if self._replace_on_first_input else colors["display_bg"]
+        fg = "#0f172a" if self._replace_on_first_input else colors["display_color"]
+        self.display.setStyleSheet(f"""
+            QLineEdit {{
+                font-size: 36px;
+                font-family: "Arial";
+                font-weight: bold;
+                background-color: {bg};
+                color: {fg};
+                border: 2px solid {colors['display_border']};
+                border-radius: 10px;
+                padding: 0 15px;
+            }}
+        """)
+
+    def _clear_replace_mode(self):
+        if self._replace_on_first_input:
+            self._replace_on_first_input = False
+            self._update_display_style()
+
     def _toggle_sign(self):
         """Alterna el signo cuando allow_negative es verdadero."""
         if not self.allow_negative:
             return
+        self._clear_replace_mode()
         current_text = self.display.text()
         if current_text.startswith("-"):
             self.display.setText(current_text[1:])
@@ -369,6 +384,7 @@ class NumpadDialog(QDialog):
             self.display.setText("-" + current_text)
 
     def _apply_step(self, delta: float):
+        self._clear_replace_mode()
         raw = self.display.text().strip()
         if not raw or raw in ("-", "+"):
             current = 0.0
@@ -391,10 +407,18 @@ class NumpadDialog(QDialog):
             self._toggle_sign()
             return
 
+        if digit == '.' and not self.allow_decimal:
+            return
+
+        if self._replace_on_first_input:
+            self._clear_replace_mode()
+            self.display.setText("0." if digit == "." else digit)
+            return
+
         current_text = self.display.text()
 
-        # Prevent decimal point when disallowed or already present
-        if digit == '.' and (not self.allow_decimal or '.' in current_text):
+        # Prevent decimal point when already present
+        if digit == '.' and '.' in current_text:
             return
 
         # Replace leading zero with new digit (unless it's a decimal)
@@ -406,7 +430,11 @@ class NumpadDialog(QDialog):
         self.display.setText(current_text + digit)
 
     def _backspace(self):
-        """Remove last character from display."""
+        """Remove last character from display, or clear all when marked for replace."""
+        if self._replace_on_first_input:
+            self._clear_replace_mode()
+            self.display.setText("")
+            return
         current_text = self.display.text()
         self.display.setText(current_text[:-1] if current_text else "")
 

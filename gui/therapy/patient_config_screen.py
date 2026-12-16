@@ -25,9 +25,12 @@ from gui.components.floating_message import FloatingMessage
 from gui.theme_manager import ThemeManager
 from core.variables_map import VARIABLES
 import json
+import re
 from pathlib import Path
 from utilities.platform_runtime import get_runtime_config_path, safe_json_load
 import logging
+
+PATIENT_ID_PATTERN = re.compile(r"^P\d{3}$")
 logger = logging.getLogger(__name__)
 
 PATIENTS_CONFIG_FILE = get_runtime_config_path("patients.json")
@@ -494,6 +497,9 @@ class PatientConfigScreen(QWidget):
         Actualiza widget y current_values al aceptar.
 
         """
+        if field_key == "patient_id":
+            return
+
         current_text = input_widget.text().strip() if hasattr(input_widget, 'text') else ""
 
         title_map = {
@@ -627,45 +633,49 @@ class PatientConfigScreen(QWidget):
                 self.parent_window.dialysis_screen.update_values(self.current_values)
             
 
+    def _next_available_patient_id(self) -> str | None:
+        used_numbers = {
+            int(str(pid)[1:])
+            for pid in self.patients_db
+            if PATIENT_ID_PATTERN.match(str(pid))
+        }
+        for num in range(1, 1000):
+            if num not in used_numbers:
+                return f"P{num:03d}"
+        return None
+
     def _open_new_patient_dialog(self):
+        pid = self._next_available_patient_id()
+        if not pid:
+            self.show_warning_message("No hay IDs de paciente disponibles (P001-P999).", 2500)
+            return
 
-        dialog = KeyboardDialog(self, title="Ingrese ID del nuevo paciente")
-        if dialog.exec():
-            pid = dialog.get_value().strip().upper()
-            if not pid:                
-                self.show_warning_message("Intento de crear paciente con ID vacío.")
-                return
-            if pid in self.patients_db:
-                
-                self.show_warning_message(f"El ID '{pid}' ya existe.", 2000)
-                return
+        new_patient = {
+            "patient_id": pid,
+            "patient_name": "",
+            "patient_nss": "",
+            "patient_gender": 0,
+            "patient_age": 0,
+            "patient_height_cm": 0.0,
+            "patient_dry_weight_kg": 0.0,
+            "patient_pre_weight_kg": 0.0,
+            "uf_goal_liters": 0.0,
+            "patient_access_type": "Fístula AV (FAV)",
+            "patient_blood_type": "O+",
+            "patient_dialyzer": "F8HPS (1.8 m²)",
+            "patient_diagnosis": "ERC Estadio 5",
+            "patient_physician": "",
+            "patient_allergies": "Ninguna conocida",
+        }
+        self.patients_db[pid] = new_patient
+        self._refresh_patient_list()
 
-            new_patient = {
-                "patient_id": pid,
-                "patient_name": "",
-                "patient_nss": "",
-                "patient_gender": 0,
-                "patient_age": 0,
-                "patient_height_cm": 0.0,
-                "patient_dry_weight_kg": 0.0,
-                "patient_pre_weight_kg": 0.0,
-                "uf_goal_liters": 0.0,
-                "patient_access_type": "Fístula AV (FAV)",
-                "patient_blood_type": "O+",
-                "patient_dialyzer": "F8HPS (1.8 m²)",
-                "patient_diagnosis": "ERC Estadio 5",
-                "patient_physician": "",
-                "patient_allergies": "Ninguna conocida",
-            }
-            self.patients_db[pid] = new_patient
-            self._refresh_patient_list()
-
-            # Seleccionar automáticamente
-            for i in range(self.patient_list.count()):
-                if self.patient_list.item(i).text().startswith(pid):
-                    self.patient_list.setCurrentRow(i)
-                    self._load_selected_patient(self.patient_list.item(i))
-                    break
+        # Seleccionar automáticamente
+        for i in range(self.patient_list.count()):
+            if self.patient_list.item(i).text().startswith(pid):
+                self.patient_list.setCurrentRow(i)
+                self._load_selected_patient(self.patient_list.item(i))
+                break
 
     def _populate_form(self, patient):
         for key, widget in self.fields.items():
@@ -748,9 +758,9 @@ class PatientConfigScreen(QWidget):
                     data[tag] = text
 
         # Validaciones
-        if not data.get("patient_id"):
-            
-            self.show_warning_message("ID del paciente es obligatorio.", 2000)
+        pid = str(data.get("patient_id") or "").strip()
+        if not PATIENT_ID_PATTERN.match(pid):
+            self.show_warning_message("El ID debe ser P y tres números, por ejemplo P005.", 2500)
             return
         if not data.get("patient_name"):
             self.show_warning_message("El nombre es obligatorio.", 2000)

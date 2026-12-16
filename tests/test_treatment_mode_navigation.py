@@ -818,7 +818,9 @@ def test_dialysis_temperature_clickable_and_integer_only_numpad(qapp):
     dlg = NumpadDialog(initial_value="35", title="Temperatura", step=1, allow_decimal=False)
     dlg._add_digit(".")
     dlg._add_digit("5")
-    assert dlg.display.text() == "355"
+    assert dlg.display.text() == "5"
+    dlg._add_digit("6")
+    assert dlg.display.text() == "56"
 
     sent = []
     ds.request_setpoint_change.connect(lambda tag, val: sent.append((tag, val)))
