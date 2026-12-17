@@ -634,6 +634,9 @@ class HemodialysisHMI(QMainWindow):
     def show_options_screen(self):
         return self._get_main_shell().show_options_screen()
 
+    def show_nurse_settings_screen(self):
+        return self._get_main_shell().show_nurse_settings_screen()
+
     def show_theme_config_screen(self):
         return self._get_main_shell().show_theme_config_screen()
 

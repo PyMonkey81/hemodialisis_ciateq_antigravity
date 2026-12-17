@@ -142,10 +142,10 @@ class RealTimeVariablesMonitor(QWidget):
 
         close_row = QHBoxLayout()
         close_row.addStretch()
+        self._return_callback = None
         self.btn_close = QPushButton("Cerrar")
         self.btn_close.setFixedSize(180, 52)
-        if self.parent_window and hasattr(self.parent_window, "show_options_screen"):
-            self.btn_close.clicked.connect(self.parent_window.show_options_screen)
+        self.btn_close.clicked.connect(self._on_close_clicked)
         close_row.addWidget(self.btn_close)
         layout.addLayout(close_row)
 
@@ -158,6 +158,12 @@ class RealTimeVariablesMonitor(QWidget):
         self.update_timer = QTimer(self)
         self.update_timer.timeout.connect(self.update_data)
         self.update_timer.start(500)
+
+    def _on_close_clicked(self):
+        if callable(self._return_callback):
+            self._return_callback()
+        elif self.parent_window and hasattr(self.parent_window, "show_options_screen"):
+            self.parent_window.show_options_screen()
         self.apply_theme_styles()
         try:
             ThemeManager.instance().theme_changed.connect(lambda _t: self.apply_theme_styles())

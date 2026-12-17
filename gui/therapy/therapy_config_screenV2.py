@@ -684,11 +684,14 @@ class TherapyConfigScreen(QWidget):
         if dialog.exec():
             # El usuario ingresó un valor en mL/min (ej: 500)
             value_str = dialog.get_value()
+            flow_ml_min = float(value_str)
+            if flow_ml_min < 200.0 or flow_ml_min > 800.0:  # aqui se cambian los limites 
+                if self.parent_window and hasattr(self.parent_window, "show_warning_message"):
+                    self.parent_window.show_warning_message("Flujo de dializante fuera de rango (200 a 800 mL/min).", 4000)
+                return
             if hasattr(self.input_dialysate_flow, 'setText'):
                 self.input_dialysate_flow.setText(str(value_str))
 
-            flow_ml_min = float(value_str)            
-            
             self.setFocus()
             
             try:
@@ -721,15 +724,15 @@ class TherapyConfigScreen(QWidget):
                     # 2. Convertir a float una sola vez y validar
                     val_float = float(new_value_str)
 
-                    if val_float > UF_MAX_LITROS_POR_HORA:
+                    if val_float < 0.0 or val_float > 2.0:
                         if self.parent_window:
                             if hasattr(self.parent_window, "show_catalog_message"):
-                                self.parent_window.show_catalog_message("UF_FUERA_RANGO", max_rate="4.00")
+                                self.parent_window.show_catalog_message("UF_FUERA_RANGO", max_rate="2.00")
                             elif hasattr(self.parent_window, "show_ack_alert"):
-                                self.parent_window.show_ack_alert("Flujo UF fuera de rango (máximo 4.00 L/h)")
+                                self.parent_window.show_ack_alert("Flujo UF fuera de rango (0 a 2.00 L/h)")
                             elif hasattr(self.parent_window, "show_warning_message"):
                                 self.parent_window.show_warning_message(
-                                    "Flujo UF fuera de rango (máximo 4.00 L/h)", 4000
+                                    "Flujo UF fuera de rango (0 a 2.00 L/h)", 4000
                                 )
                         return
                     val_float = max(0.0, val_float)

@@ -321,17 +321,21 @@ class DialysisScreen(QWidget):
         bfr_value_row.addWidget(bfr_unit)
         bfr_value_row.addStretch()
         bfr_v.addLayout(bfr_value_row)
+        self.bfr_actual_label = QLabel("Flujo actual: 0 mL/min")
+        self.bfr_actual_label.setAlignment(Qt.AlignCenter)
+        self.themed_sublabels.append(self.bfr_actual_label)
+        bfr_v.addWidget(self.bfr_actual_label)
         bfr_layout.addLayout(bfr_v)
         blood_layout.addLayout(bfr_layout)
 
         bfr_controls_layout = QHBoxLayout()
         bfr_controls_layout.setSpacing(20)
-        self.btn_bfr_minus = QPushButton("−")
+        self.btn_bfr_minus = QPushButton("−50")
         self.btn_bfr_minus.setFixedSize(100, 62)
         self.btn_bfr_minus.setStyleSheet(self._button_style("nav", True))
         self.btn_bfr_minus.clicked.connect(lambda: self._step_blood_flow(-50.0))
 
-        self.btn_bfr_plus = QPushButton("+")
+        self.btn_bfr_plus = QPushButton("+50")
         self.btn_bfr_plus.setFixedSize(100, 62)
         self.btn_bfr_plus.setStyleSheet(self._button_style("nav", True))
         self.btn_bfr_plus.clicked.connect(lambda: self._step_blood_flow(50.0))
@@ -612,12 +616,11 @@ class DialysisScreen(QWidget):
         graph_layout = QVBoxLayout(self.graph_container)
         graph_layout.setContentsMargins(10, 10, 10, 10)
         graph_layout.addWidget(self.pressure_plot)
-        layout.addWidget(self.graph_container, 1, 1, 1, 1)
 
         # ==================== BOTONES DE CONTROL ====================
-        buttons_row_layout = QHBoxLayout()
-        buttons_row_layout.setContentsMargins(0, 0, 0, 0)
-        buttons_row_layout.setSpacing(12)
+        bottom_row_layout = QHBoxLayout()
+        bottom_row_layout.setContentsMargins(0, 0, 0, 0)
+        bottom_row_layout.setSpacing(12)
 
         self.buttons_container = QFrame()
         self.buttons_container.setMinimumWidth(300)
@@ -682,10 +685,29 @@ class DialysisScreen(QWidget):
             self.action_buttons[text] = btn
             side_buttons_col.addWidget(btn)
 
-        buttons_row_layout.addWidget(self.buttons_container, 1)
-        buttons_row_layout.addWidget(self.side_buttons_container, 0)
+        self.settings_card = QFrame()
+        self.settings_card.setObjectName("card")
+        self.settings_card.setFixedWidth(118)
+        self.settings_card.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Preferred)
+        settings_col = QVBoxLayout(self.settings_card)
+        settings_col.setContentsMargins(12, 14, 12, 14)
+        settings_col.setSpacing(10)
 
-        layout.addLayout(buttons_row_layout, 1, 0, 1, 1)
+        self.btn_nurse_settings = QPushButton("⚙\nAjustes")
+        self.btn_nurse_settings.setFixedSize(94, 90)
+        self.btn_nurse_settings.setProperty("color_role", "nav")
+        self.btn_nurse_settings.clicked.connect(
+            getattr(self.parent_window, "show_nurse_settings_screen", lambda: None)
+        )
+        settings_col.addWidget(self.btn_nurse_settings, 0, Qt.AlignHCenter | Qt.AlignTop)
+        settings_col.addStretch(1)
+
+        bottom_row_layout.addWidget(self.buttons_container, 5)
+        bottom_row_layout.addWidget(self.side_buttons_container, 0)
+        bottom_row_layout.addWidget(self.settings_card, 0)
+        bottom_row_layout.addWidget(self.graph_container, 4)
+
+        layout.addLayout(bottom_row_layout, 1, 0, 1, 2)
 
     def apply_theme_styles(self, theme_name: str | None = None):
         tokens = ThemeManager.get_tokens(theme_name)
@@ -701,7 +723,7 @@ class DialysisScreen(QWidget):
         for card in (
             self.blood_card, self.dialysate_card, self.uf_card,
             self.vitals_card, self.graph_container, self.buttons_container,
-            self.side_buttons_container
+            self.side_buttons_container, self.settings_card
         ):
             card.setStyleSheet(card_style)
 
@@ -822,6 +844,9 @@ class DialysisScreen(QWidget):
             bg = tokens["nav_btn_bg"] if role == "nav" else role
             btn.setStyleSheet(self._button_style(bg, btn.isEnabled()))
 
+        if hasattr(self, "btn_nurse_settings") and self.btn_nurse_settings is not None:
+            self.btn_nurse_settings.setStyleSheet(self._button_style(tokens["nav_btn_bg"], True))
+
         self._update_blood_pump_button_state()
         self.set_nibp_available(self._is_nibp_available())
 
@@ -855,12 +880,16 @@ class DialysisScreen(QWidget):
         self.current_values["CALC_PTM"] = ptm_calculated
 
         parameter_mapping = {
-            "dialyCondVariableData":    self.cond_val,
-            "bloodFlowVariableData":    self.bfr_value,
-            "balanceChamberSetTiming":  self.dfr_val_label,
-            "dialyTempIFProcessData":   self.temp_value,
-            "ktv_projectado":           self.ktv_val,
+            "dialyCondVariableData":     self.cond_val,
+            "bloodFlowControlSetPoint":  self.bfr_value,
+            "balanceChamberSetTiming":   self.dfr_val_label,
+            "dialyTempIFProcessData":    self.temp_value,
+            "ktv_projectado":            self.ktv_val,
         }
+
+        if hasattr(self, "bfr_actual_label") and self.bfr_actual_label is not None:
+            actual_qb = safe_float(self.current_values.get("bloodFlowVariableData", 0.0), 0.0)
+            self.bfr_actual_label.setText(f"Flujo actual: {actual_qb:.0f} mL/min")
 
         for tag, widget in parameter_mapping.items():
             if tag == "dialyTempIFProcessData":
@@ -1001,7 +1030,7 @@ class DialysisScreen(QWidget):
             except (TypeError, ValueError):
                 return str(val_float)
 
-        if tag == "bloodFlowVariableData":
+        if tag in {"bloodFlowVariableData", "bloodFlowControlSetPoint"}:
             try:
                 return f"{val_float:.0f}"
             except (TypeError, ValueError):
@@ -1330,13 +1359,22 @@ class DialysisScreen(QWidget):
             btn_stop_priming.setStyleSheet(self._button_style("nav", enable_stop_priming))
 
     def _emit_blood_flow_setpoint(self, new_value: float):
-        value = max(0.0, float(new_value))
+        prev = safe_float(self.current_values.get("bloodFlowControlSetPoint", 0.0), 0.0)
+        value = max(0.0, min(600.0, float(new_value)))
         self.current_values["bloodFlowControlSetPoint"] = value
+        if hasattr(self, "bfr_value") and self.bfr_value is not None:
+            self.bfr_value.setText(f"{value:.0f}")
         self.request_setpoint_change.emit("bloodFlowControlSetPoint", value)
+        if prev > 0.0 and value == 0.0:
+            self.on_user_boolean_command("bloodPumpStartButton", False)
+            self.on_user_boolean_command("bloodPumpStopButton", True)
 
     def _step_blood_flow(self, delta: float):
         current = safe_float(self.current_values.get("bloodFlowControlSetPoint", 0.0), 0.0)
-        self._emit_blood_flow_setpoint(max(0.0, current + delta))
+        target = max(0.0, min(600.0, current + delta))
+        if target == current:
+            return
+        self._emit_blood_flow_setpoint(target)
 
     def _open_blood_flow_numpad(self):
         current = safe_float(self.current_values.get("bloodFlowControlSetPoint", 0.0), 0.0)
@@ -1344,7 +1382,11 @@ class DialysisScreen(QWidget):
         if dialog.exec():
             new_value = dialog.get_value()
             if new_value is not None:
-                self._emit_blood_flow_setpoint(max(0.0, float(new_value)))
+                val = float(new_value)
+                if val < 0.0 or val > 600.0:
+                    self._show_uf_warning("Flujo de sangre (Qb) fuera de rango (0 a 600 mL/min).")
+                    return
+                self._emit_blood_flow_setpoint(val)
 
     def _open_temperature_numpad(self):
         current = safe_float(self.current_values.get("dialyTempControlSetPoint", 0.0), 0.0)
@@ -1359,7 +1401,11 @@ class DialysisScreen(QWidget):
         if dialog.exec():
             new_value = dialog.get_value()
             if new_value is not None:
-                temp_int = int(round(max(0.0, float(new_value))))
+                val = float(new_value)
+                if val < 35.0 or val > 39.0:
+                    self._show_uf_warning("Temperatura fuera de rango (35 a 39 °C).")
+                    return
+                temp_int = int(round(val))
                 self.current_values["dialyTempControlSetPoint"] = float(temp_int)
                 self.request_setpoint_change.emit("dialyTempControlSetPoint", float(temp_int))
 
@@ -1397,8 +1443,8 @@ class DialysisScreen(QWidget):
                     self._show_uf_warning("No queda tiempo de terapia para recalcular la UF.", clave="UF_SIN_TIEMPO")
                     return
                 rate_l_h, ml_min = res
-                if max(0.0, goal_l - removed_liters) / (remaining_minutes / 60.0) > UF_MAX_LITROS_POR_HORA:
-                    self._show_uf_warning("Flujo UF fuera de rango (máximo 4.00 L/h)", clave="UF_FUERA_RANGO", max_rate="4.00")
+                if max(0.0, goal_l - removed_liters) / (remaining_minutes / 60.0) > 2.0:
+                    self._show_uf_warning("Flujo UF fuera de rango (0 a 2.00 L/h)", clave="UF_FUERA_RANGO", max_rate="2.00")
                     return
                 if self.parent_window and hasattr(self.parent_window, "set_uf_goal"):
                     if not self.parent_window.set_uf_goal(goal_l, show_message=True):
@@ -1417,10 +1463,9 @@ class DialysisScreen(QWidget):
             new_value = dialog.get_value()
             if new_value is not None:
                 val_l_h = float(new_value)
-                if val_l_h > UF_MAX_LITROS_POR_HORA:
-                    self._show_uf_warning("Flujo UF fuera de rango (máximo 4.00 L/h)", clave="UF_FUERA_RANGO", max_rate="4.00")
+                if val_l_h < 0.0 or val_l_h > 2.0:
+                    self._show_uf_warning("Flujo UF fuera de rango (0 a 2.00 L/h)", clave="UF_FUERA_RANGO", max_rate="2.00")
                     return
-                val_l_h = max(0.0, val_l_h)
                 removed_liters, remaining_minutes = self._get_uf_recalculation_inputs()
                 if remaining_minutes <= 0.0:
                     self._show_uf_warning("No queda tiempo de terapia para recalcular la UF.")
@@ -1450,7 +1495,10 @@ class DialysisScreen(QWidget):
         if dialog.exec():
             new_value = dialog.get_value()
             if new_value is not None:
-                flow_ml_min = max(0.0, float(new_value))
+                flow_ml_min = float(new_value)
+                if flow_ml_min < 200.0 or flow_ml_min > 800.0:
+                    self._show_uf_warning("Flujo de dializante fuera de rango (200 a 800 mL/min).")
+                    return
                 cycles_value = convertir_flujo_a_ciclos(flow_ml_min)
                 self.dfr_val_label.setText(f"{flow_ml_min:.0f} mL/min")
                 self.request_setpoint_change.emit("balanceChamberSetTiming", cycles_value)
@@ -1461,7 +1509,10 @@ class DialysisScreen(QWidget):
         if dialog.exec():
             new_value = dialog.get_value()
             if new_value is not None:
-                cond_val = max(0.0, float(new_value))
+                cond_val = float(new_value)
+                if cond_val < 12.0 or cond_val > 16.0:
+                    self._show_uf_warning("Conductividad fuera de rango (12 a 16 mS/cm).")
+                    return
                 self.current_values["dialyCondControlSetPoint"] = cond_val
                 self.request_setpoint_change.emit("dialyCondControlSetPoint", cond_val)
 
@@ -1664,8 +1715,6 @@ class DialysisScreen(QWidget):
     def _on_blood_pump_toggle_clicked(self):
         if self._is_blood_pump_running():
             self._handle_dual_pump_toggle("bloodPumpStartButton", "bloodPumpStopButton", False)
-        else:
-            self._handle_dual_pump_toggle("bloodPumpStartButton", "bloodPumpStopButton", True)
 
     def _update_blood_pump_button_state(self):
         btn = getattr(self, "btn_blood_pump_toggle", None)

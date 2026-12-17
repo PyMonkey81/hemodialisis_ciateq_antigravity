@@ -35,6 +35,7 @@ from gui.service.maintenance_screen import MaintenanceScreen
 from gui.service.manual_mode_screen import ManualModeScreen
 from gui.service.network_config_screen import NetworkConfigScreen
 from gui.service.options_screen import OptionsScreen
+from gui.therapy.nurse_settings_screen import NurseSettingsScreen
 from gui.service.test_panel_screen import TestPanelScreen
 from gui.service.theme_config_screen import ThemeConfigScreen
 from gui.theme_manager import ThemeManager
@@ -968,6 +969,11 @@ class MainShell:
         self.window.left_content.show()
         self.window.right_content.show()
 
+    def show_nurse_settings_screen(self):
+        self.window.screen_stack.setCurrentWidget(self.window.nurse_settings_screen)
+        self.window.left_content.show()
+        self.window.right_content.show()
+
     def show_theme_config_screen(self):
         self.window.screen_stack.setCurrentWidget(self.window.theme_config_screen)
         self.window.left_content.show()
@@ -1029,6 +1035,12 @@ class MainShell:
         self.window.right_content.show()
 
     def show_real_time_var_screen(self):
+        current = self.window.screen_stack.currentWidget()
+        if hasattr(self.window.real_time_var, "_return_callback"):
+            if current is getattr(self.window, "nurse_settings_screen", None):
+                self.window.real_time_var._return_callback = self.show_nurse_settings_screen
+            else:
+                self.window.real_time_var._return_callback = self.show_options_screen
         self.window.screen_stack.setCurrentWidget(self.window.real_time_var)
         self.window.left_content.show()
         self.window.right_content.show()
@@ -1285,6 +1297,7 @@ class MainShell:
             self.window.timer_manager.on_cleaning_stopped_counting
         )
         self.window.options_screen = OptionsScreen(parent=self.window)
+        self.window.nurse_settings_screen = NurseSettingsScreen(parent=self.window)
 
         # # Service sub-screens
         self.window.manual_mode_screen = ManualModeScreen(
@@ -1395,6 +1408,7 @@ class MainShell:
         self.window.screen_stack.addWidget(self.window.dialysis_screen)              # 1   funciona
         self.window.screen_stack.addWidget(self.window.cleaning_screen)              # 3
         self.window.screen_stack.addWidget(self.window.options_screen)               # 4
+        self.window.screen_stack.addWidget(self.window.nurse_settings_screen)        # Ajustes enfermería
         self.window.screen_stack.addWidget(self.window.alarms_screen)                # 5
         self.window.screen_stack.addWidget(self.window.manual_mode_screen)           # 6
         self.window.screen_stack.addWidget(self.window.test_panel_screen)            # 7
