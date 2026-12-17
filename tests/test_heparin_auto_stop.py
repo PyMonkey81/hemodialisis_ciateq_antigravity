@@ -98,3 +98,24 @@ def test_heparin_auto_stop_does_not_open_second_dialog_when_already_open():
     assert events == []
     assert CATALOG["HEP_PARO_AUTO"]["presentation"] == "ack_button"
     assert CATALOG["HEP_PARO_AUTO"]["sound"] == "beep_short"
+
+
+def test_heparin_auto_stop_s1_survives_d1_d2_and_return_to_f1():
+    on_stop = MagicMock()
+    grafcet = HeparinAutoStopGrafcet(on_stop_triggered=on_stop)
+
+    grafcet.on_gemma_state_changed(GemmaState.A1)
+    grafcet.on_gemma_state_changed(GemmaState.F2)
+    grafcet.on_gemma_state_changed(GemmaState.F1)
+    grafcet.evaluate(True)
+    assert grafcet.step == HeparinAutoStopStep.S1_HEPARINA_DETENIDA
+    assert on_stop.call_count == 1
+
+    # Entrar a D1 o D2 y volver a F1 no reinicia S1 ni vuelve a llamar on_stop_triggered
+    for fault in (GemmaState.D1, GemmaState.D2):
+        grafcet.on_gemma_state_changed(fault)
+        assert grafcet.step == HeparinAutoStopStep.S1_HEPARINA_DETENIDA
+        grafcet.on_gemma_state_changed(GemmaState.F1)
+        assert grafcet.step == HeparinAutoStopStep.S1_HEPARINA_DETENIDA
+        grafcet.evaluate(True)
+        assert on_stop.call_count == 1
