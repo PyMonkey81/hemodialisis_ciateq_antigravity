@@ -93,6 +93,7 @@ class TestHardwareGemmaMapper:
         assert HardwareStateMapper.get_gemma_state(15, 0)[:2] == (GemmaState.A3, TreatmentPhase.PAUSED)
         assert HardwareStateMapper.get_gemma_state(16, 0)[:2] == (GemmaState.A4, TreatmentPhase.IDLE)
         assert HardwareStateMapper.get_gemma_state(9, 0)[0] == GemmaState.D3
+        assert HardwareStateMapper.get_display_text(9, 0) == "BYPASS"
         assert HardwareStateMapper.get_gemma_state(12, 0)[0] == GemmaState.D3
         assert HardwareStateMapper.get_gemma_state(6, 3)[:2] == (GemmaState.F3, TreatmentPhase.CLEANING)
 

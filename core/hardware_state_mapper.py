@@ -23,7 +23,7 @@ class HardwareStateMapper:
 
     STATUS_TO_GEMMA = {
         1: GemmaState.A1,    # ESPERA
-        9: GemmaState.D3,    # Bypass (modo degradado)
+        9: GemmaState.D3,    # PAUSEBYPASS (alarma: header BYPASS)
         10: GemmaState.A4,   # Cerrado (parada obtenida)
         12: GemmaState.D3,   # Ultrafilt. Off (modo degradado)
         13: GemmaState.F2,   # LISTO PARA INICIAR (subfase READY)
@@ -100,7 +100,7 @@ class HardwareStateMapper:
             6: "INFUSIÓN",           # Solo se ve si NO es limpieza
             7: "COLOCAR FILTRO",
             8: "Diálisis",
-            9: "Bypass",
+            9: "BYPASS",
             10: "Cerrado",
             12: "Ultrafilt. Off",
             13: "LISTO PARA\nINICIAR ",
