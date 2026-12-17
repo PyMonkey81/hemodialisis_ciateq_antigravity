@@ -141,6 +141,68 @@ def test_risk008_therapy_time_change_rejected_when_invalid_in_running():
     assert coord._validate_heparin_on_therapy_time_change(11400) is True
 
 
+def _running_controller(status_code: int, elapsed_s: int) -> tuple:
+    state = AppStateManager()
+    assert state.set_gemma_state(GemmaState.F2)
+    assert state.set_gemma_state(GemmaState.F1)
+
+    main = MagicMock()
+    main.state = state
+    main.current_values = {
+        "primingProcessStatus": status_code,
+        "heparineTherapyHours": 3.0,
+        "heparineTherapyMinutes": 0.0,
+        "heparineInfusionEnabled": 1.0,
+        "heparineAutoStopHours": 2.0,
+        "heparineAutoStopMinutes": 0.0,
+    }
+    ctrl = TreatmentController(main)
+    ctrl.total_therapy_seconds = 3 * 3600
+    ctrl.accumulated_therapy_seconds = elapsed_s
+    main.treatment_controller = ctrl
+    return main, ctrl, HeparinCoordinator(main)
+
+
+def test_programmed_zero_while_running_pauses_once_and_marks_finished():
+    main, ctrl, coord = _running_controller(status_code=14, elapsed_s=40 * 60)
+    main.current_values["heparineTherapyHours"] = 0.0
+    main.current_values["heparineTherapyMinutes"] = 0.0
+
+    assert coord.write_local_setpoint("heparineTherapyHours", 0.0) is True
+    assert ctrl.therapy_finished_by_time is True
+    assert ctrl.bypass_pause_sent is True
+    assert main.state.current_substate == "TERAPIA_FINALIZADA_BYPASS"
+    main._write_boolean_command.assert_any_call("dialyModeOperationPause", True)
+    main.show_ack_alert.assert_not_called()
+
+    main._write_boolean_command.reset_mock()
+    assert coord.write_local_setpoint("heparineTherapyMinutes", 0.0) is True
+    main._write_boolean_command.assert_not_called()
+
+
+def test_programmed_zero_while_already_paused_sets_finished_header():
+    main, ctrl, coord = _running_controller(status_code=15, elapsed_s=40 * 60)
+    main.state.set_gemma_state(GemmaState.A3)
+    main.current_values["heparineTherapyHours"] = 0.0
+    main.current_values["heparineTherapyMinutes"] = 0.0
+
+    assert coord.write_local_setpoint("heparineTherapyMinutes", 0.0) is True
+    assert ctrl.therapy_finished_by_time is True
+    main.current_process_status.setText.assert_called_with("TERAPIA\nFINALIZADA")
+    main._write_boolean_command.assert_not_called()
+
+
+def test_programmed_time_below_elapsed_is_still_rejected():
+    main, ctrl, coord = _running_controller(status_code=14, elapsed_s=40 * 60)
+    main.current_values["heparineTherapyMinutes"] = 30.0
+
+    assert coord.write_local_setpoint("heparineTherapyHours", 0.0) is False
+    assert ctrl.bypass_pause_sent is False
+    assert ctrl.therapy_finished_by_time is False
+    main._write_boolean_command.assert_not_called()
+    main.show_ack_alert.assert_called()
+
+
 def test_risk009_heparin_disabled_skips_validation_and_latch():
     window = MagicMock()
     window.current_values = {

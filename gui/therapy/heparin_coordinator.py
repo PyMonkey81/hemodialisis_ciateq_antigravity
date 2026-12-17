@@ -373,6 +373,23 @@ class HeparinCoordinator:
             logger.error(f"[THERAPY-TIME-CHANGE] Error validando heparina: {e}", exc_info=True)
             return False
 
+    def _finish_running_therapy_at_programmed_zero(self, new_h: int, new_m: int) -> bool:
+        """00:00 con la terapia en curso o en pausa: mismo cierre que el reloj en cero."""
+        self.window.current_values["heparineTherapyHours"] = float(new_h)
+        self.window.current_values["heparineTherapyMinutes"] = float(new_m)
+        if hasattr(self.window, "_persist_therapy_config_tag"):
+            self.window._persist_therapy_config_tag("heparineTherapyHours", float(new_h))
+            self.window._persist_therapy_config_tag("heparineTherapyMinutes", float(new_m))
+
+        controller = self.window.treatment_controller
+        controller.total_therapy_seconds = 0
+        if not getattr(controller, "bypass_pause_sent", False):
+            controller.finish_therapy_by_time("duración programada en 00:00")
+        if hasattr(self.window, "_update_therapy_time_displays"):
+            self.window._update_therapy_time_displays()
+        logger.info("[THERAPY-TIME] programado 00:00: pausa con etiqueta TERAPIA FINALIZADA")
+        return True
+
     def write_local_setpoint(self, tag: str, value: float):
         if tag in ("heparineTherapyHours", "heparineTherapyMinutes"):
             in_running_or_paused = (
@@ -386,6 +403,9 @@ class HeparinCoordinator:
                     new_h = int(self.window.current_values.get("heparineTherapyHours", 0) or 0)
                     new_m = int(value)
                 new_total_seconds = (new_h * 60 + new_m) * 60
+
+                if new_total_seconds == 0:
+                    return self._finish_running_therapy_at_programmed_zero(new_h, new_m)
 
                 if not self._validate_heparin_on_therapy_time_change(new_total_seconds):
                     return False

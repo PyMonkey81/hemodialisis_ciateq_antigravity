@@ -143,6 +143,35 @@ class TreatmentController:
 
     # ====================== PAUSE / STOP (mantengo limpios) ======================
 
+    def finish_therapy_by_time(self, reason: str = "reloj en cero") -> bool:
+        """Pausa una sola vez y cierra los registros.
+
+        El firmware queda en pausa (estado 15). La etiqueta del encabezado
+        pasa a TERAPIA FINALIZADA por therapy_finished_by_time.
+        """
+        if self.bypass_pause_sent:
+            return False
+
+        logger.info("Terminando terapia por tiempo (%s): pausa y etiqueta finalizada", reason)
+        self.bypass_pause_sent = True
+        self.therapy_finished_by_time = True
+        self.pause_treatment()
+        self.close_therapy_records_on_timeout()
+        self._show_finished_header_if_already_paused()
+        return True
+
+    def _show_finished_header_if_already_paused(self):
+        """Si ya está en 15, el cambio de estado no vuelve a pintar el encabezado."""
+        try:
+            status_code = int(self.main.current_values.get("primingProcessStatus", 0) or 0)
+        except (TypeError, ValueError):
+            return
+        if status_code != 15:
+            return
+        label = getattr(self.main, "current_process_status", None)
+        if label is not None and hasattr(label, "setText"):
+            label.setText("TERAPIA\nFINALIZADA")
+
     def pause_treatment(self):
         if self.therapy_start_time:
             seconds_passed = self.therapy_start_time.secsTo(QDateTime.currentDateTime())
@@ -383,16 +412,9 @@ class TreatmentController:
         current_elapsed = self.get_elapsed_seconds()
         remaining = max(0, self.total_therapy_seconds - current_elapsed)
 
-        # Si tiempo llega a cero en RUNNING y estado es 14 (bypass), pausar una sola vez
+        # Si tiempo llega a cero en RUNNING y estado es 14, pausar una sola vez
         if self.total_therapy_seconds > 0 and remaining <= 0 and phase == TreatmentPhase.RUNNING and status_code == 14:
-            if not self.bypass_pause_sent:
-                logger.info("Tiempo de terapia completado - Pausando en bypass")
-                # Establecer banderas ANTES de llamar pause_treatment() para que el aviso sea correcto
-                self.bypass_pause_sent = True
-                self.therapy_finished_by_time = True
-                self.pause_treatment()
-                # Cerrar registros de terapia UNA SOLA VEZ
-                self.close_therapy_records_on_timeout()
+            self.finish_therapy_by_time("reloj en cero")
             return
 
         if hasattr(self.main, 'dialysis_screen') and self.main.dialysis_screen:
