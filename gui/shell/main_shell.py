@@ -520,16 +520,88 @@ class MainShell:
             formatted = self._format_header_patient_name(self.window.date_time_label, text)
             self.window.date_time_label.setText(formatted)
 
+    def _format_footer_alarm_text(self, alarm_tuple) -> str:
+        name, _value, _level = alarm_tuple
+        alarms_screen = getattr(self.window, "alarms_screen", None)
+        if alarms_screen is not None and isinstance(getattr(alarms_screen, "active_alarms", None), dict):
+            entry_data = alarms_screen.active_alarms.get(name)
+            if isinstance(entry_data, dict):
+                cat_id = entry_data.get("catalog_id") or ""
+                clin_name = entry_data.get("clinical_name") or name
+                base = f"{cat_id} · {clin_name}" if cat_id else clin_name
+                extra = len(self.window.active_alarms) - 1
+                return f"{base} (+{extra})" if extra > 0 else base
+
+        from core.alarm_catalog import find_alarm_by_name, find_alarm_by_tag
+
+        catalog_entry = None
+        alarm_sys = getattr(self.window, "alarm_system", None)
+        if alarm_sys is not None and hasattr(alarm_sys, "tags") and hasattr(alarm_sys, "display_names"):
+            try:
+                idx = alarm_sys.display_names.index(name)
+                if hasattr(alarm_sys, "get_catalog_entry"):
+                    catalog_entry = alarm_sys.get_catalog_entry(idx)
+            except ValueError:
+                pass
+        if catalog_entry is None:
+            catalog_entry = find_alarm_by_tag(name) or find_alarm_by_name(name)
+        if catalog_entry is None:
+            for group in VARIABLES.values():
+                if isinstance(group, dict):
+                    for info in group.values():
+                        if info.get("name") == name and info.get("tag"):
+                            catalog_entry = find_alarm_by_tag(info["tag"])
+                            if catalog_entry is not None:
+                                break
+                if catalog_entry is not None:
+                    break
+        if catalog_entry is None and "CORTE DE ENERG" in str(name or "").upper():
+            catalog_entry = find_alarm_by_tag("POWER_OUTAGE_ALARM")
+
+        cat_id = catalog_entry["id"] if catalog_entry else ""
+        clin_name = catalog_entry["nombre_clinico"] if catalog_entry else name
+        base = f"{cat_id} · {clin_name}" if cat_id else str(clin_name)
+        extra = len(self.window.active_alarms) - 1
+        return f"{base} (+{extra})" if extra > 0 else base
+
+    def _update_footer_alarm_notice(self, full_text: str):
+        label = getattr(self.window, "footer_notice_label", None)
+        if label is None:
+            return
+        self.window._footer_alarm_full_text = full_text
+        if not full_text:
+            label.setText("")
+            return
+        avail = label.width()
+        if avail > 20:
+            elided = label.fontMetrics().elidedText(full_text, Qt.ElideRight, avail)
+            label.setText(elided)
+        else:
+            label.setText(full_text)
+
     def refresh_alarms_label(self):
         """
-        Reutiliza status_label para mostrar conexión/estado/alarmas.
+        Mantiene "ALARMA" en el encabezado (parpadeando si no está silenciada)
+        y muestra la descripción clínica completa en la barra inferior.
         """
         tokens = ThemeManager.get_tokens()
         is_mono = bool(tokens.get("monochrome", False))
         is_dark = bool(tokens.get("is_dark", False))
+        active_alarms = getattr(self.window, "active_alarms", []) or []
         power_alarm = next(
-            (alarm for alarm in self.window.active_alarms if alarm[0] == "CORTE DE ENERGÍA"), None
+            (alarm for alarm in active_alarms if alarm[0] == "CORTE DE ENERGÍA"), None
         )
+
+        priority_map = {"rojo": 4, "naranja": 3, "amarillo": 2, "cian": 1, "info": 0}
+        if active_alarms:
+            _, top_alarm = max(
+                enumerate(active_alarms),
+                key=lambda item: (priority_map.get(str(item[1][2]).strip().lower(), 0), item[0]),
+            )
+            self._update_footer_alarm_notice(self._format_footer_alarm_text(top_alarm))
+        else:
+            top_alarm = None
+            self._update_footer_alarm_notice("")
 
         if power_alarm is None and (not self.window.serial_comm or not self.window.serial_comm.is_connected):
             self.window.status_label.setText("RECONECTANDO")
@@ -580,7 +652,7 @@ class MainShell:
                 """)
             return
 
-        if not self.window.active_alarms:
+        if not active_alarms:
             self.window.status_label.setText("ESTADO: OK")
             if is_mono:
                 # En Escala de grises ESTADO: OK deja el verde -> usa gris #D9E0E8 y texto #374151
@@ -598,38 +670,29 @@ class MainShell:
             self.window._alarm_flash_toggle = False
             return
 
-        # Orden de prioridad (rojo > naranja > amarillo > cian)
-        priority_map = {"rojo": 4, "naranja": 3, "amarillo": 2, "cian": 1, "info": 0}
-        top_alarm = max(self.window.active_alarms, key=lambda x: priority_map.get(x[2], 0))
-        name, value, level = top_alarm
-
-        short_label = name
-        is_boolean = name == "CORTE DE ENERGÍA"
-
-        for group in VARIABLES.values():
-            if isinstance(group, dict):
-                for info in group.values():
-                    if info.get("name") == name:
-                        short_label = info.get("label", name)
-                        if info.get("type") == "bool":
-                            is_boolean = True
-                        break
-
-        display_text = short_label.upper()
-        if not is_boolean and value is not None and isinstance(value, (int, float)):
-            display_text += f" {value:.1f}"
-
+        _name, _value, level = top_alarm
         color_map = {"rojo": "#dc2626", "naranja": "#f97316", "amarillo": "#eab308", "cian": "#06b6d4"}
-        bg_color = color_map.get(level, "#1e293b")
+        bg_color = color_map.get(level, "#dc2626")
 
-        # Parpadeo entre mensaje genérico y detalle de la alarma activa.
-        self.window._alarm_flash_toggle = not getattr(self.window, "_alarm_flash_toggle", False)
-        flash_text = "ALARMA" if self.window._alarm_flash_toggle else display_text
+        silenced = bool(getattr(self.window, "buzzer_silenced_by_user", False))
+        if silenced:
+            self.window._alarm_flash_toggle = False
+        else:
+            self.window._alarm_flash_toggle = not getattr(self.window, "_alarm_flash_toggle", False)
 
-        self.window.status_label.setText(flash_text)
+        self.window.status_label.setText("ALARMA")
         if is_mono:
-            self.window.status_label.setStyleSheet("""
-                QLabel { background: #9CA3AF; color: #111827; font-weight: bold; font-size: 22px; border-radius: 8px; border: 1px solid #6B7280; }
+            if self.window._alarm_flash_toggle:
+                self.window.status_label.setStyleSheet("""
+                    QLabel { background: #E5E7EB; color: #111827; font-weight: bold; font-size: 22px; border-radius: 8px; border: 2px solid #6B7280; }
+                """)
+            else:
+                self.window.status_label.setStyleSheet("""
+                    QLabel { background: #9CA3AF; color: #111827; font-weight: bold; font-size: 22px; border-radius: 8px; border: 1px solid #6B7280; }
+                """)
+        elif self.window._alarm_flash_toggle:
+            self.window.status_label.setStyleSheet(f"""
+                QLabel {{ background: #ffffff; color: {bg_color}; font-weight: bold; font-size: 22px; border-radius: 8px; border: 3px solid {bg_color}; }}
             """)
         else:
             self.window.status_label.setStyleSheet(f"""
@@ -923,12 +986,14 @@ class MainShell:
 
         self.window.footer_notice_label = QLabel("")
         self.window.footer_notice_label.setObjectName("footer_notice_label")
+        self.window.footer_notice_label.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
+        self.window.footer_notice_label.setMinimumWidth(0)
         self.window.footer_datetime_label = QLabel(datetime.now().strftime("%d/%m/%Y %H:%M:%S"))
         self.window.footer_datetime_label.setObjectName("footer_datetime_label")
+        self.window.footer_datetime_label.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
 
-        footer_layout.addWidget(self.window.footer_notice_label)
-        footer_layout.addStretch()
-        footer_layout.addWidget(self.window.footer_datetime_label)
+        footer_layout.addWidget(self.window.footer_notice_label, 1)
+        footer_layout.addWidget(self.window.footer_datetime_label, 0)
 
         self.window.main_layout.addWidget(self.window.footer_bar, 3, 1, 1, 4)
         self.window.screen_stack.currentChanged.connect(self.window._apply_home_chrome)

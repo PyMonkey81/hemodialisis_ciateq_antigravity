@@ -31,9 +31,15 @@ def test_qb_displays_setpoint_separate_from_actual_flow():
     ds, parent, _, booleans = _make_screen(
         {"bloodFlowControlSetPoint": 250.0, "bloodFlowVariableData": 180.0}
     )
-    assert ds.bfr_value.text() == "250"
-    assert ds.bfr_actual_label.text() == "Flujo actual: 180 mL/min"
+    assert ds.bfr_value.text() == "180"
+    assert "250 mL/min" in ds.bfr_actual_label.text()
     assert booleans == []
+
+    # Con bomba apagada (flujo medido 0), el grande es 0 y el configurado se conserva
+    parent.current_values["bloodFlowVariableData"] = 0.0
+    ds.update_values(parent.current_values)
+    assert ds.bfr_value.text() == "0"
+    assert "250 mL/min" in ds.bfr_actual_label.text()
 
 
 def test_qb_step_bounds_and_single_stop_on_zero_transition():
@@ -42,7 +48,7 @@ def test_qb_step_bounds_and_single_stop_on_zero_transition():
     # 50 -> 0 via -50 sends setpoint 0 and boolean stop once
     ds._step_blood_flow(-50.0)
     assert parent.current_values["bloodFlowControlSetPoint"] == 0.0
-    assert ds.bfr_value.text() == "0"
+    assert "0 mL/min" in ds.bfr_actual_label.text()
     assert setpoints == [("bloodFlowControlSetPoint", 0.0)]
     assert booleans == [("bloodPumpStartButton", False), ("bloodPumpStopButton", True)]
 

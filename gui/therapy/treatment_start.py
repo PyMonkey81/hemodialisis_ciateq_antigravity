@@ -346,6 +346,9 @@ class TreatmentStart:
         nibp_grafcet = getattr(self.window, "nibp_limits_grafcet", None)
         if nibp_grafcet is not None:
             nibp_grafcet.on_gemma_state_changed(getattr(self.window.state, "current_gemma_state", None))
+        hep_grafcet = getattr(self.window, "heparin_auto_stop_grafcet", None)
+        if hep_grafcet is not None:
+            hep_grafcet.on_gemma_state_changed(getattr(self.window.state, "current_gemma_state", None))
         self.window._apply_nibp_auto_spo2_for_phase(phase)
         if phase not in (TreatmentPhase.RUNNING, TreatmentPhase.PAUSED):
             # Solo al terminar la sesión (IDLE/READY/etc.), NUNCA en PAUSED: el reloj de

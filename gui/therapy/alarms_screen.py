@@ -479,6 +479,8 @@ class AlarmsScreen(QWidget):
                     self.parent_window.buzzer_silenced_by_user = True
                     if hasattr(self.parent_window, 'update_led_bar_state'):
                         self.parent_window.update_led_bar_state()   # ← fuerza envío inmediato
+                    if hasattr(self.parent_window, 'refresh_alarms_label'):
+                        self.parent_window.refresh_alarms_label()
 
                 self._append_to_history("Operador reconoció alarmas activas y silenció buzzer", 
                                       None, "info", QTime.currentTime().toString("hh:mm:ss"))

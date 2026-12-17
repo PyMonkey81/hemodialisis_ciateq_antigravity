@@ -1,6 +1,7 @@
 import logging
 import time
 
+from core.heparin_auto_stop_grafcet import HeparinAutoStopGrafcet
 from core.state_manager import TreatmentPhase
 from gui.therapy.heparin_config_screenV2 import (
     HEPARIN_AUTO_STOP_HOURS_TAG,
@@ -15,6 +16,8 @@ logger = logging.getLogger(__name__)
 class HeparinCoordinator:
     def __init__(self, window):
         self.window = window
+        self.grafcet = HeparinAutoStopGrafcet(on_stop_triggered=self._execute_heparin_auto_stop)
+        self.window.heparin_auto_stop_grafcet = self.grafcet
 
     def arm_session(self):
         self.window._heparin_auto_stop_latched = False
@@ -263,37 +266,23 @@ class HeparinCoordinator:
 
         return effective_seconds
 
+    def _execute_heparin_auto_stop(self):
+        self.window._write_boolean_command("heparinePumpsStopButton", True)
+        if not getattr(self.window, "_ack_dialog_open", False):
+            self.window.show_catalog_message("HEP_PARO_AUTO")
+
     def _update_heparin_auto_stop_timer(self):
         phase = self.window.state.current_phase
-
-        if phase in (TreatmentPhase.IDLE, TreatmentPhase.READY, TreatmentPhase.PREPARING):
-            self.window._heparin_auto_stop_latched = False
-            return
-
-        if phase != TreatmentPhase.RUNNING:
-            return
-
-        # Si la infusión de heparina está deshabilitada, no hacer nada
         heparin_enabled = bool(self.window.current_values.get("heparineInfusionEnabled", 1.0))
-        if not heparin_enabled:
-            self.window._heparin_auto_stop_latched = False
-            return
-
         auto_stop_seconds = self._coerce_heparin_auto_stop_seconds()
-        if auto_stop_seconds <= 0:
-            return
-
         elapsed_seconds = int(self.window.treatment_controller.get_elapsed_seconds())
-
-        if elapsed_seconds >= auto_stop_seconds and not self.window._heparin_auto_stop_latched:
-            logger.info(
-                "Auto-paro de heparina por tiempo alcanzado (%ss >= %ss)",
-                elapsed_seconds,
-                auto_stop_seconds,
-            )
-            self.window._write_boolean_command("heparinePumpsStopButton", True)
-            self.window._heparin_auto_stop_latched = True
-            self.window.show_catalog_message("HEP_PARO_AUTO")
+        receptivity = (
+            phase == TreatmentPhase.RUNNING
+            and heparin_enabled
+            and auto_stop_seconds > 0
+            and elapsed_seconds >= auto_stop_seconds
+        )
+        self.grafcet.evaluate(receptivity)
 
     def set_heparin_infusion_enabled(self, enabled: bool):
         """Habilita/deshabilita la infusión automática de heparina (checkbox de terapia)."""

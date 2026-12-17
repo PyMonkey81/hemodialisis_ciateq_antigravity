@@ -326,17 +326,20 @@ def test_power_alarm_shows_without_serial_and_preserves_critical_priority(qapp):
     window = SimpleNamespace(
         active_alarms=[(POWER_OUTAGE_ALARM, 0.0, "cian")],
         status_label=QLabel(),
+        footer_notice_label=QLabel(),
         serial_comm=None,
         _alarm_flash_toggle=True,
         _last_priming_status=-1,
     )
     shell = MainShell(window)
     shell.refresh_alarms_label()
-    assert window.status_label.text() == POWER_OUTAGE_ALARM
+    assert window.status_label.text() == "ALARMA"
+    assert "AL-18" in window.footer_notice_label.text()
     window.active_alarms.append(("PRESIÓN CRÍTICA", 5.0, "rojo"))
     window._alarm_flash_toggle = True
     shell.refresh_alarms_label()
-    assert window.status_label.text().startswith("PRESIÓN CRÍTICA")
+    assert window.status_label.text() == "ALARMA"
+    assert window.footer_notice_label.text().startswith("PRESIÓN CRÍTICA")
 
 
 def test_short_interrupted_session_is_saved_with_status(qapp, monkeypatch):

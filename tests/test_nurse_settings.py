@@ -28,7 +28,8 @@ def test_dialysis_screen_has_narrow_settings_card_always_enabled():
     assert hasattr(ds, "settings_card")
     assert hasattr(ds, "btn_nurse_settings")
     assert "Ajustes" in ds.btn_nurse_settings.text()
-    assert ds.settings_card.width() < ds.side_buttons_container.width()
+    assert ds.settings_card.width() == ds.side_buttons_container.width()
+    assert ds.btn_nurse_settings.size() == ds.action_buttons["HEPARINA"].size()
 
     for phase in (
         TreatmentPhase.IDLE,

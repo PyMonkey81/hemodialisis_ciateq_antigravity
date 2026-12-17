@@ -321,7 +321,7 @@ class DialysisScreen(QWidget):
         bfr_value_row.addWidget(bfr_unit)
         bfr_value_row.addStretch()
         bfr_v.addLayout(bfr_value_row)
-        self.bfr_actual_label = QLabel("Flujo actual: 0 mL/min")
+        self.bfr_actual_label = QLabel("Config. (Qb): 0 mL/min")
         self.bfr_actual_label.setAlignment(Qt.AlignCenter)
         self.themed_sublabels.append(self.bfr_actual_label)
         bfr_v.addWidget(self.bfr_actual_label)
@@ -687,14 +687,14 @@ class DialysisScreen(QWidget):
 
         self.settings_card = QFrame()
         self.settings_card.setObjectName("card")
-        self.settings_card.setFixedWidth(118)
+        self.settings_card.setFixedWidth(180)
         self.settings_card.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Preferred)
         settings_col = QVBoxLayout(self.settings_card)
-        settings_col.setContentsMargins(12, 14, 12, 14)
+        settings_col.setContentsMargins(14, 14, 14, 14)
         settings_col.setSpacing(10)
 
         self.btn_nurse_settings = QPushButton("⚙\nAjustes")
-        self.btn_nurse_settings.setFixedSize(94, 90)
+        self.btn_nurse_settings.setFixedSize(152, 78)
         self.btn_nurse_settings.setProperty("color_role", "nav")
         self.btn_nurse_settings.clicked.connect(
             getattr(self.parent_window, "show_nurse_settings_screen", lambda: None)
@@ -881,15 +881,15 @@ class DialysisScreen(QWidget):
 
         parameter_mapping = {
             "dialyCondVariableData":     self.cond_val,
-            "bloodFlowControlSetPoint":  self.bfr_value,
+            "bloodFlowVariableData":     self.bfr_value,
             "balanceChamberSetTiming":   self.dfr_val_label,
             "dialyTempIFProcessData":    self.temp_value,
             "ktv_projectado":            self.ktv_val,
         }
 
         if hasattr(self, "bfr_actual_label") and self.bfr_actual_label is not None:
-            actual_qb = safe_float(self.current_values.get("bloodFlowVariableData", 0.0), 0.0)
-            self.bfr_actual_label.setText(f"Flujo actual: {actual_qb:.0f} mL/min")
+            configured_qb = safe_float(self.current_values.get("bloodFlowControlSetPoint", 0.0), 0.0)
+            self.bfr_actual_label.setText(f"Config. (Qb): {configured_qb:.0f} mL/min")
 
         for tag, widget in parameter_mapping.items():
             if tag == "dialyTempIFProcessData":
@@ -1362,8 +1362,8 @@ class DialysisScreen(QWidget):
         prev = safe_float(self.current_values.get("bloodFlowControlSetPoint", 0.0), 0.0)
         value = max(0.0, min(600.0, float(new_value)))
         self.current_values["bloodFlowControlSetPoint"] = value
-        if hasattr(self, "bfr_value") and self.bfr_value is not None:
-            self.bfr_value.setText(f"{value:.0f}")
+        if hasattr(self, "bfr_actual_label") and self.bfr_actual_label is not None:
+            self.bfr_actual_label.setText(f"Config. (Qb): {value:.0f} mL/min")
         self.request_setpoint_change.emit("bloodFlowControlSetPoint", value)
         if prev > 0.0 and value == 0.0:
             self.on_user_boolean_command("bloodPumpStartButton", False)
