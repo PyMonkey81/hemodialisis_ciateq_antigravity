@@ -1713,8 +1713,10 @@ class DialysisScreen(QWidget):
             self.on_user_boolean_command(start_tag, False)
 
     def _on_blood_pump_toggle_clicked(self):
-        if self._is_blood_pump_running():
-            self._handle_dual_pump_toggle("bloodPumpStartButton", "bloodPumpStopButton", False)
+        running = self._is_blood_pump_running()
+        self._handle_dual_pump_toggle(
+            "bloodPumpStartButton", "bloodPumpStopButton", not running
+        )
 
     def _update_blood_pump_button_state(self):
         btn = getattr(self, "btn_blood_pump_toggle", None)

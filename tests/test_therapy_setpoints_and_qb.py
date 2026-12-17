@@ -74,12 +74,23 @@ def test_qb_step_bounds_and_single_stop_on_zero_transition():
     assert setpoints == []
 
 
-def test_qb_toggle_button_never_writes_pump_start():
+def test_qb_toggle_button_writes_start_and_stop():
     ds, _, _, booleans = _make_screen(
         {"bloodPumpStartButton": 0, "bloodPumpStopButton": 1}
     )
     ds._on_blood_pump_toggle_clicked()
-    assert booleans == []
+    assert booleans == [
+        ("bloodPumpStartButton", True),
+        ("bloodPumpStopButton", False),
+    ]
+
+    booleans.clear()
+    ds.update_values({"bloodPumpStartButton": 1, "bloodPumpStopButton": 0})
+    ds._on_blood_pump_toggle_clicked()
+    assert booleans == [
+        ("bloodPumpStopButton", True),
+        ("bloodPumpStartButton", False),
+    ]
 
 
 def test_qb_numpad_rejects_out_of_range():
