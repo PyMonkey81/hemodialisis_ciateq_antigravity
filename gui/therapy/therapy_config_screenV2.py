@@ -199,7 +199,9 @@ class TherapyConfigScreen(QWidget):
         summary_grid.setColumnStretch(3, 1)
         summary_layout.addLayout(summary_grid, 1)
 
-        self.lbl_manual_return_note = QLabel("El retorno de la sangre sigue siendo manual.")
+        self.lbl_manual_return_note = QLabel(
+            "El retorno de la sangre sigue siendo manual.\nDesde la pantalla principal activando la bomba de sangre"
+        )
         self.lbl_manual_return_note.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
         self.lbl_manual_return_note.setVisible(False)
         summary_layout.addWidget(self.lbl_manual_return_note)
