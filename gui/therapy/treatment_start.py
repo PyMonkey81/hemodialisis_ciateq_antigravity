@@ -379,6 +379,11 @@ class TreatmentStart:
         self.window.is_treatment_running = False
         self.window.ktv_controller.pause_measurement()  # Pausar cualquier medición de Kt/V en curso
         self.window._pause_yellow_active = True
+        finished_by_time = bool(
+            getattr(getattr(self.window, "treatment_controller", None), "therapy_finished_by_time", False)
+        )
+        if finished_by_time:
+            return
         if hasattr(self.window, "_get_operator_alerts"):
             self.window._get_operator_alerts()._trigger_short_yellow_beep()
         elif hasattr(self.window, "update_led_bar_state"):
