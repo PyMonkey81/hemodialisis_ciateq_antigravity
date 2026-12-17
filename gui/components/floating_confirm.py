@@ -123,11 +123,18 @@ class FloatingConfirmDialog(QWidget):
 
     def _on_accept(self):
         self._result = True
+        self._release_loop()
         self._close_dialog()
 
     def _on_cancel(self):
         self._result = False
+        self._release_loop()
         self._close_dialog()
+
+    def _release_loop(self):
+        loop = self._event_loop
+        if loop is not None and loop.isRunning():
+            loop.quit()
 
     def _close_dialog(self):
         self._animation = QPropertyAnimation(self, b"windowOpacity", self)

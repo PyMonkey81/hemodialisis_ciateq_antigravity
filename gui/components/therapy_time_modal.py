@@ -171,6 +171,8 @@ class TherapyTimeInfoDialog(QDialog):
         if dialog.exec():
             hours, minutes = dialog.get_hours_minutes()
             if hours is not None and minutes is not None:
+                self._current_values["heparineTherapyHours"] = float(hours)
+                self._current_values["heparineTherapyMinutes"] = float(minutes)
                 self.request_setpoint_change.emit("heparineTherapyHours", float(hours))
                 self.request_setpoint_change.emit("heparineTherapyMinutes", float(minutes))
                 self.btn_programmed.setText(self._formatted_programmed())
