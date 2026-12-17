@@ -179,10 +179,16 @@ class TreatmentController:
             self.therapy_start_time = None
 
         # Mostrar mensaje diferente si es por timeout o por botón
-        if self.bypass_pause_sent:  # Se pausó por timeout en bypass
+        if self.bypass_pause_sent:  # Fin por reloj o por duración en 00:00
             if hasattr(self.state, "current_substate"):
                 self.state.current_substate = "TERAPIA_FINALIZADA_BYPASS"
-            self.main.show_operator_message("Terapia finalizada", level="warning", timeout_ms=8000)
+            # El resumen es el aviso. La torreta queda amarilla fija y el pitido dura 400 ms.
+            self.main._pause_yellow_active = True
+            alerts = self.main._get_operator_alerts() if hasattr(self.main, "_get_operator_alerts") else None
+            if alerts is not None and hasattr(alerts, "_trigger_short_yellow_beep"):
+                alerts._trigger_short_yellow_beep()
+            elif hasattr(self.main, "update_led_bar_state"):
+                self.main.update_led_bar_state()
             # NO apagar therapy_finished_by_time: mantenerla para UI
         else:  # Se pausó por botón
             if hasattr(self.state, "current_substate"):
