@@ -176,3 +176,4 @@ class TherapyTimeInfoDialog(QDialog):
                 self.request_setpoint_change.emit("heparineTherapyHours", float(hours))
                 self.request_setpoint_change.emit("heparineTherapyMinutes", float(minutes))
                 self.btn_programmed.setText(self._formatted_programmed())
+                self.accept()

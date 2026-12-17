@@ -359,5 +359,125 @@ def test_pause_confirmation_only_in_running_and_no_heparin_duplicate_toast():
     parent.show_warning_message.assert_not_called()
 
 
+def test_hep_tiempo_limitado_ack_button_parent_and_release_loop():
+    from types import SimpleNamespace
+    from unittest.mock import patch
+    from PySide6.QtCore import QTimer
+    from PySide6.QtWidgets import QApplication, QWidget
+    from core.operator_messages import CATALOG
+    from gui.components.floating_confirm import FloatingConfirmDialog
+    from gui.session.operator_alerts import OperatorAlerts
+
+    app = QApplication.instance() or QApplication([])
+
+    entry = CATALOG["HEP_TIEMPO_LIMITADO"]
+    assert entry["duration"] == "hasta_aceptar"
+    assert entry["presentation"] == "ack_button"
+    assert entry["light"] == "yellow"
+    assert entry["sound"] == "beep_short"
+    assert entry["timeout_ms"] == 0
+
+    main_win = QWidget()
+    main_win.state = SimpleNamespace(current_phase=TreatmentPhase.RUNNING)
+    main_win.active_alarms = []
+    main_win.led_bar = None
+    main_win._operator_alert_active = False
+    main_win._operator_alert_cmd = None
+    main_win._ack_dialog_open = False
+    main_win.update_led_bar_state = lambda: None
+
+    alerts = OperatorAlerts(main_win)
+    created = []
+    orig_init = FloatingConfirmDialog.__init__
+
+    def _spy_init(self_dlg, parent=None):
+        orig_init(self_dlg, parent)
+        created.append(self_dlg)
+        QTimer.singleShot(10, self_dlg.btn_accept.click)
+
+    with patch.object(FloatingConfirmDialog, "__init__", _spy_init):
+        alerts.show_catalog_message("HEP_TIEMPO_LIMITADO", horas=2, minutos=30)
+        for _ in range(20):
+            app.processEvents()
+            if created and not main_win._ack_dialog_open:
+                break
+
+    assert len(created) == 1
+    dlg = created[0]
+    assert dlg.parent() is main_win
+    assert not dlg.isVisible()
+    assert main_win._ack_dialog_open is False
+    assert main_win._operator_alert_active is False
+
+
+def test_therapy_time_dialog_closes_on_save_and_defers_while_modal_active():
+    from types import SimpleNamespace
+    from unittest.mock import MagicMock, patch
+    from PySide6.QtCore import QTimer
+    from PySide6.QtWidgets import QApplication, QWidget
+    from gui.components.floating_confirm import FloatingConfirmDialog
+    from gui.components.therapy_time_modal import TherapyTimeInfoDialog
+    from gui.session.operator_alerts import OperatorAlerts
+
+    app = QApplication.instance() or QApplication([])
+
+    # 1. TherapyTimeInfoDialog.accept() se llama al confirmar nueva duración
+    values = {"heparineTherapyHours": 3.0, "heparineTherapyMinutes": 0.0}
+    dlg = TherapyTimeInfoDialog(
+        parent=None,
+        current_values=values,
+        remaining_str="03:00:00",
+        elapsed_str="00:00:00",
+        allow_edit_programmed=True,
+    )
+    sent = []
+    dlg.request_setpoint_change.connect(lambda t, v: sent.append((t, v)))
+    dlg.accept = MagicMock(wraps=dlg.accept)
+
+    with patch("gui.components.therapy_time_modal.TimeNumpadDialog") as MockTimePad:
+        MockTimePad.return_value.exec.return_value = True
+        MockTimePad.return_value.get_hours_minutes.return_value = (0, 40)
+        dlg._edit_programmed_time()
+
+    assert sent == [("heparineTherapyHours", 0.0), ("heparineTherapyMinutes", 40.0)]
+    dlg.accept.assert_called_once()
+
+    # 2. _show_catalog_dialog no abre FloatingConfirmDialog mientras activeModalWidget() != None
+    main_win = QWidget()
+    main_win.state = SimpleNamespace(current_phase=TreatmentPhase.RUNNING)
+    main_win.active_alarms = []
+    main_win.led_bar = None
+    main_win._operator_alert_active = False
+    main_win._operator_alert_cmd = None
+    main_win._ack_dialog_open = False
+    main_win.update_led_bar_state = lambda: None
+    alerts = OperatorAlerts(main_win)
+
+    modal_stub = [QWidget()]
+    created = []
+    orig_init = FloatingConfirmDialog.__init__
+
+    def _spy_init(self_dlg, parent=None):
+        orig_init(self_dlg, parent)
+        created.append(self_dlg)
+        QTimer.singleShot(10, self_dlg.btn_accept.click)
+
+    with patch("gui.session.operator_alerts.QApplication.activeModalWidget", side_effect=lambda: modal_stub[0]), \
+         patch.object(FloatingConfirmDialog, "__init__", _spy_init):
+        alerts._show_catalog_dialog("Tiempo de heparina limitado a 00:10.")
+        assert created == []
+        modal_stub[0] = None
+        import time
+        for _ in range(30):
+            app.processEvents()
+            if created and not main_win._ack_dialog_open:
+                break
+            time.sleep(0.01)
+
+    assert len(created) == 1
+    assert created[0].parent() is main_win
+    assert main_win._ack_dialog_open is False
+
+
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])

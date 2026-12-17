@@ -1,5 +1,6 @@
 import logging
 from PySide6.QtCore import QDateTime, QTimer
+from PySide6.QtWidgets import QApplication
 
 from gui.components.floating_confirm import FloatingConfirmDialog
 from gui.components.floating_message import FloatingMessage
@@ -281,6 +282,13 @@ class OperatorAlerts:
 
     def _show_catalog_dialog(self, texto: str, light: str = "yellow", sound: str = "beep_short"):
         """Abre el diálogo modal de aviso con Aceptar, luz y sonido configurables."""
+        if QApplication.activeModalWidget() is not None:
+            QTimer.singleShot(
+                50,
+                lambda: self._show_catalog_dialog(texto, light=light, sound=sound),
+            )
+            return
+
         if getattr(self.window, "_ack_dialog_open", False):
             logger.info("Aviso modal omitido: ya hay otro diálogo abierto")
             return
@@ -302,12 +310,23 @@ class OperatorAlerts:
                 self.window._operator_alert_cmd = cmd
                 if not self._has_red_alarm():
                     self.window.led_bar.send_state(cmd, silence_buzzer=True)
+        dialog = None
         try:
             dialog = FloatingConfirmDialog(self.window)
             dialog.btn_cancel.hide()
             dialog.btn_accept.setText("Aceptar")
             dialog.show_confirm(texto, accept_text="Aceptar", cancel_text="")
         finally:
+            if dialog is not None:
+                try:
+                    anim = getattr(dialog, "_animation", None)
+                    if anim is not None:
+                        anim.stop()
+                    dialog.hide()
+                    dialog.close()
+                    dialog.deleteLater()
+                except RuntimeError:
+                    pass
             self.window._ack_dialog_open = False
             if use_led_feedback:
                 self.end_operator_alert()
