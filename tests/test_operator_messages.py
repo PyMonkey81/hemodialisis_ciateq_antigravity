@@ -497,7 +497,7 @@ def test_floating_confirm_bind_to_active_modal_and_filter_catalog():
 
     assert notice.parent() is modal_dlg
     assert notice.windowModality() == Qt.ApplicationModal
-    assert bool(notice.windowFlags() & Qt.Tool)
+    assert (notice.windowFlags() & Qt.WindowType_Mask) == Qt.Dialog
     assert bool(notice.windowFlags() & Qt.WindowStaysOnTopHint)
 
     # Catálogo de filtro
