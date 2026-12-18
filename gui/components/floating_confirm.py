@@ -1,5 +1,5 @@
 # gui/components/floating_confirm.py
-from PySide6.QtWidgets import (QWidget, QLabel, QPushButton, QVBoxLayout, 
+from PySide6.QtWidgets import (QApplication, QWidget, QLabel, QPushButton, QVBoxLayout, 
                                QHBoxLayout, QFrame)
 from PySide6.QtCore import Qt, QPropertyAnimation, QEasingCurve, QEventLoop, Signal
 from PySide6.QtGui import QFont
@@ -85,8 +85,16 @@ class FloatingConfirmDialog(QWidget):
         self.btn_accept.clicked.connect(self._on_accept)
         self.btn_cancel.clicked.connect(self._on_cancel)
 
+    def _bind_to_active_modal(self):
+        ventana = QApplication.activeModalWidget() or QApplication.activeWindow()
+        if ventana is not None and ventana is not self:
+            self.setParent(ventana, self.windowFlags())
+        self.setWindowModality(Qt.ApplicationModal)
+        self.raise_()
+
     def show_confirm(self, text: str, accept_text="Sí, Resetear", cancel_text="Cancelar") -> bool:
         """Muestra el diálogo de forma modal y retorna True si se aceptó"""
+        self._bind_to_active_modal()
         self._result = False
         self.label.setText(text)
         

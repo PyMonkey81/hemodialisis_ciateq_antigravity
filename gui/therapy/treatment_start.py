@@ -152,8 +152,14 @@ class TreatmentStart:
            - Aceptar: manda dialyFilterFillButton=True, llama _start_filter()
            - Cancelar: vuelve al primer diálogo
         """
+        from core.operator_messages import resolver
+
         def show_first_dialog():
             """Primer paso: instrucción simple sin Cancel (botón oculto)"""
+            fase = getattr(getattr(self.window, "state", None), "current_phase", None)
+            aviso = resolver("FILTRO_COLOCAR", fase)
+            texto = aviso["texto"] if aviso else "Coloque el filtro. Cuando esté colocado, presione Aceptar."
+
             dialog = FloatingConfirmDialog(self.window)
             
             # Ocultar el botón Cancel antes de mostrar el diálogo
@@ -161,7 +167,7 @@ class TreatmentStart:
                 dialog.btn_cancel.setVisible(False)
             
             confirmed = dialog.show_confirm(
-                text="Coloque el filtro. Cuando esté colocado, presione Aceptar.",
+                text=texto,
                 accept_text="Aceptar",
                 cancel_text="Cancelar"  # Texto presente pero botón oculto
             )
@@ -176,6 +182,10 @@ class TreatmentStart:
         
         def show_second_dialog():
             """Segundo paso: confirmación con opción de cancelar"""
+            fase = getattr(getattr(self.window, "state", None), "current_phase", None)
+            aviso = resolver("FILTRO_CONFIRMAR", fase)
+            texto = aviso["texto"] if aviso else "¿Confirma que el filtro ya está colocado?"
+
             dialog = FloatingConfirmDialog(self.window)
             
             # Mostrar el botón Cancel en el segundo diálogo
@@ -183,7 +193,7 @@ class TreatmentStart:
                 dialog.btn_cancel.setVisible(True)
             
             confirmed = dialog.show_confirm(
-                text="¿Confirma que el filtro ya está colocado?",
+                text=texto,
                 accept_text="Aceptar",
                 cancel_text="Cancelar"
             )

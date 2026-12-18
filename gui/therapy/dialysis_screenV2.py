@@ -7,7 +7,7 @@ modernizada visualmente y compatible con el sistema de temas dinámicos.
 
 from PySide6.QtWidgets import *
 from PySide6.QtCore import Qt, Signal, QRectF
-from PySide6.QtGui import QColor, QFont, QPainter, QPen, QPainterPath
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPen, QPainterPath
 import pyqtgraph as pg
 import numpy as np
 from collections import deque
@@ -509,7 +509,8 @@ class DialysisScreen(QWidget):
         self.vitals_card = QFrame()
         self.vitals_card.setObjectName("card")
         self.vitals_card.setMinimumHeight(215)
-        vitals_layout = QVBoxLayout(self.vitals_card)
+        self.vitals_layout = QVBoxLayout(self.vitals_card)
+        vitals_layout = self.vitals_layout
         vitals_layout.setContentsMargins(14, 12, 14, 12)
         vitals_layout.setSpacing(6)
 
@@ -518,9 +519,9 @@ class DialysisScreen(QWidget):
         vitals_layout.addWidget(self.vitals_title)
 
         nibp_layout = QHBoxLayout()
-        lbl_nibp = QLabel("P.A.:")
-        self.themed_sublabels.append(lbl_nibp)
-        nibp_layout.addWidget(lbl_nibp)
+        self.lbl_nibp = QLabel("P.A.:")
+        self.themed_sublabels.append(self.lbl_nibp)
+        nibp_layout.addWidget(self.lbl_nibp)
         self.nibp_value = QLabel("-- / --")
         self.nibp_value.setObjectName("nibp_value_large")
         nibp_layout.addStretch()
@@ -550,10 +551,13 @@ class DialysisScreen(QWidget):
         vitals_layout.addLayout(spo2_layout)
 
         self.spo2_status_label = QLabel("")
+        self.spo2_status_label.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        self.spo2_status_label.setMinimumWidth(0)
         vitals_layout.addWidget(self.spo2_status_label)
         vitals_layout.addStretch(1)
 
-        vitals_btns_layout = QVBoxLayout()
+        self.vitals_btns_layout = QVBoxLayout()
+        vitals_btns_layout = self.vitals_btns_layout
         vitals_btns_layout.setContentsMargins(8, 8, 8, 8)
         vitals_btns_layout.setSpacing(12)
 
@@ -836,6 +840,8 @@ class DialysisScreen(QWidget):
         for v_btn in (self.btn_nibp_measure, self.btn_nibp_config, self.btn_nibp_history, self.btn_nibp_limits):
             v_btn.setStyleSheet(vitals_btn_style)
 
+        self._fix_vitals_card_width()
+
         for btn in getattr(self, "blood_flow_buttons", []):
             btn.setStyleSheet(self._button_style("nav", btn.isEnabled()))
 
@@ -849,6 +855,47 @@ class DialysisScreen(QWidget):
 
         self._update_blood_pump_button_state()
         self.set_nibp_available(self._is_nibp_available())
+
+    def _fix_vitals_card_width(self):
+        """Fija el ancho de los labels de signos vitales y del card SIGNOS VITALES."""
+        samples = (
+            (self.nibp_value, "999 / 999"),
+            (self.hr_value, "999"),
+            (self.spo2_value, "100 %"),
+        )
+        measured_widths = {}
+        for lbl, sample in samples:
+            lbl.ensurePolished()
+            fm = QFontMetrics(lbl.font())
+            w = max(fm.horizontalAdvance(sample), fm.boundingRect(sample).width()) + 6
+            lbl.setFixedWidth(w)
+            lbl.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+            measured_widths[lbl] = w
+
+        self.lbl_nibp.ensurePolished()
+        margins = self.vitals_layout.contentsMargins()
+        card_margins = margins.left() + margins.right() + 4  # +4 por borde de 2px
+        pa_row_width = (
+            self.lbl_nibp.sizeHint().width()
+            + max(6, self.vitals_layout.spacing())
+            + measured_widths[self.nibp_value]
+            + card_margins
+        )
+
+        btns_margins = self.vitals_btns_layout.contentsMargins()
+        btns_extra = card_margins + btns_margins.left() + btns_margins.right()
+        for btn in (self.btn_nibp_measure, self.btn_nibp_config, self.btn_nibp_history, self.btn_nibp_limits):
+            btn.ensurePolished()
+        top_btns_width = (
+            self.btn_nibp_measure.sizeHint().width() + 12 + self.btn_nibp_config.sizeHint().width() + btns_extra
+        )
+        bottom_btns_width = (
+            self.btn_nibp_history.sizeHint().width() + 18 + self.btn_nibp_limits.sizeHint().width() + btns_extra
+        )
+
+        card_width = max(pa_row_width, top_btns_width, bottom_btns_width)
+        self.vitals_card.setFixedWidth(card_width)
+        self.vitals_card.setSizePolicy(QSizePolicy.Fixed, self.vitals_card.sizePolicy().verticalPolicy())
 
     def update_values(self, new_values: dict):
         """Update all displayed values."""
@@ -1435,7 +1482,7 @@ class DialysisScreen(QWidget):
                 if self.parent_window and hasattr(self.parent_window, "is_uf_profile_active") and self.parent_window.is_uf_profile_active():
                     if self.parent_window.set_uf_goal(goal_l, show_message=True):
                         self.uf_goal_val.setText(f"{goal_l:.2f}")
-                        self.uf_rate_val.setText(f"{self.current_values['ultraFilterPumpSpeed']:.2f} L/hora")
+                        self.uf_rate_val.setText(f"{self.current_values['ultraFilterPumpSpeed']:.2f} L/h")
                     return
                 removed_liters, remaining_minutes = self._get_uf_recalculation_inputs()
                 res = calcular_tasa_uf_desde_objetivo(goal_l, removed_liters, remaining_minutes)

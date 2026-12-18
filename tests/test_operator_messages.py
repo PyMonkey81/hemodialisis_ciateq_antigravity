@@ -479,5 +479,42 @@ def test_therapy_time_dialog_closes_on_save_and_defers_while_modal_active():
     assert main_win._ack_dialog_open is False
 
 
+def test_floating_confirm_bind_to_active_modal_and_filter_catalog():
+    from unittest.mock import patch
+    from PySide6.QtCore import Qt
+    from PySide6.QtWidgets import QApplication, QDialog, QWidget
+    from core.operator_messages import CATALOG, resolver
+    from gui.components.floating_confirm import FloatingConfirmDialog
+
+    QApplication.instance() or QApplication([])
+
+    main_win = QWidget()
+    modal_dlg = QDialog(main_win)
+    notice = FloatingConfirmDialog(main_win)
+
+    with patch("gui.components.floating_confirm.QApplication.activeModalWidget", return_value=modal_dlg):
+        notice._bind_to_active_modal()
+
+    assert notice.parent() is modal_dlg
+    assert notice.windowModality() == Qt.ApplicationModal
+    assert bool(notice.windowFlags() & Qt.Tool)
+    assert bool(notice.windowFlags() & Qt.WindowStaysOnTopHint)
+
+    # Catálogo de filtro
+    for key, expected_text in (
+        ("FILTRO_COLOCAR", "Coloque el filtro. Cuando esté colocado, presione Aceptar."),
+        ("FILTRO_CONFIRMAR", "¿Confirma que el filtro ya está colocado?"),
+    ):
+        entry = CATALOG[key]
+        assert entry["level"] == "info"
+        assert entry["allowed_modes"] == ["ESPERA", "TERAPIA"]
+        assert entry["duration"] == "hasta_aceptar"
+        assert entry["presentation"] == "ack_button"
+        assert entry["light"] == "none"
+        assert entry["sound"] == "none"
+        assert entry["timeout_ms"] == 0
+        assert resolver(key, TreatmentPhase.PREPARING)["texto"] == expected_text
+
+
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])
